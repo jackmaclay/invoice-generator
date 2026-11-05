@@ -1,0 +1,21 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
+
+contextBridge.exposeInMainWorld('api', {
+  getConfig: call('config:get'),
+  saveConfig: call('config:save'),
+  templateDetails: call('config:template'),
+  nextNumber: call('invoice:next'),
+  generate: call('invoice:generate'),
+  history: call('history:list'),
+  updateEntry: call('history:update'),
+  removeEntry: call('history:remove'),
+  clearHistory: call('history:clear'),
+  entryEmail: call('history:email'),
+  removeClient: call('clients:remove'),
+  openFile: call('file:open'),
+  reveal: call('file:reveal'),
+  copyEmail: call('email:copy'),
+});

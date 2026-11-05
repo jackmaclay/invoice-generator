@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- two colours: tile #6E4EF3, line #FFFFFF -->
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="#6E4EF3"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="rotate(-16 512 512)">
+      <ellipse cx="500" cy="512" rx="205" ry="300"/>
+      <path d="M500 212 H554 A205 300 0 0 1 554 812 H500"/>
+      <path d="M548 442 C548 396 516 372 478 372 C438 372 410 400 410 442 V548 C410 585 392 612 362 628 H566"/>
+      <path d="M372 508 H505"/>
+    </g>
+    <path d="M215 705 C185 600 195 480 252 388" stroke-width="22"/>
+    <path d="M815 325 C850 440 845 560 790 652" stroke-width="22"/>
+    <path d="M790 205 V265 M760 235 H820" stroke-width="22"/>
+  </g>
+</svg>

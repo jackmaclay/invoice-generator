@@ -1,50 +1,45 @@
-# Invoice generator
+# Invoice
 
-Fills a Word invoice template with your details and a list of work lines, then exports a PDF with LibreOffice. Local web form, optional Mac launcher. Python 3 standard library only.
+Mac app (Electron). Fills a Word invoice template, exports a PDF with LibreOffice, remembers clients and past invoices, and copies the matching client email.
 
-Needs Python 3.9+ and LibreOffice (`soffice` on the path or at `/opt/homebrew/bin/soffice`).
+Needs Node 20+ and LibreOffice (`soffice` in `/opt/homebrew/bin`, `/usr/local/bin` or `/Applications/LibreOffice.app`).
 
 ```
-python3 invoice_generator.py ui            # form at http://localhost:8765
-python3 invoice_generator.py invoice.json  # build from a file; add --no-pdf to skip the PDF
-./build_app.sh                             # builds Invoice.app here
+npm install
+npm start          run the app
+npm test           unit tests
+npm run build      sign and package into dist/ (dmg and zip); add --dir for just the .app
+npm run icon       rebuild build/icon.icns from build/icon.svg
+npx electron test/shot.js <dir>   drive the app against a fake template and save screenshots
 ```
 
-`Invoice.app` starts the local server if it isn't running and opens the form in the browser. It has no Dock icon; use Quit at the bottom of the page to stop the server. Rebuild it if this folder moves.
+## Using it
+
+- New invoice: bill-to, address, project, number, date and work lines on the left, the invoice as it will print on the right. The bill-to field suggests saved clients and fills their address and number prefix.
+- Lines have a duplicate button that copies the line with the date one day later.
+- Generate writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.docx` and `.pdf`, then opens the invoice in the sidebar.
+- Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
+- Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
+- Settings: name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), history on or off.
 
 ## Template
 
-By default the template is `~/Documents/Work/Invoices/template.docx` (override with `INVOICE_TEMPLATE`). It is not in this repo because it holds bank details. It needs these placeholders, each in its own text run:
+By default `~/Documents/Work/Invoices/template.docx` (override with `INVOICE_TEMPLATE`). It is not in this repo because it holds bank details. Placeholders, each in its own text run:
 
 - Header table: `[Invoice number]`, `[Date]`, `[Client contact, Client company]`, `[Project name]`
-- Work table (second row is the line template): `[DD/MM/YYYY]`, `[Description of work]`, `[0.0]`, `[£0.00]` (rate), `[£0.00]` (amount)
+- Work table, second row is the line template: `[DD/MM/YYYY]`, `[Description of work]`, `[0.0]`, `[£0.00]` (rate), `[£0.00]` (amount)
 - Totals table: `[0.0]` (total hours), `[£0.00]` (total due)
 - Payment table with rows labelled `Account name:`, `Account number:`, `Sort code:`
 - The name under the title is the second paragraph of the document.
 
-## Input
+Saved settings replace the name and bank rows, add address, email, phone and VAT lines under the name, and add `Payment reference` and `Payment due` rows to the payment table. A line with an amount and no hours or rate is a flat fee.
 
-```json
-{"number": "AL-2026-001", "date": "4 November 2026", "bill_to": "Jane Smith, Acme Ltd",
- "bill_to_address": "1 High Street\nTown, AB1 2CD", "project": "Website redesign",
- "lines": [{"date": "04/11/2026", "description": "...", "hours": "2.5", "rate": "20"}]}
-```
+## Where data lives
 
-A line with `amount` and no hours or rate is a flat fee. `bill_to_address` is optional (one line per `\n`). `date` defaults to today. The form warns if any line is dated after the invoice date. `client` (optional) names the output folder; it defaults to the part of `bill_to` after the last comma. The duplicate button on a form line copies it with the date one day later.
+- Profile (`profile.json` in the app's Application Support folder, mode 0600): account number and sort code are encrypted with the system keychain through Electron `safeStorage`. The window only ever receives them masked.
+- History and clients: `<Invoices>/_app-data/history.json` and `clients.json`, mode 0600. No bank details. Set `INVOICE_DATA` to move them.
+- Other overrides, used for testing: `INVOICE_OUT` (invoices folder), `INVOICE_USERDATA` (profile folder), `INVOICE_TEST=1` (opaque window instead of glass).
 
-## Private details
+## Signing
 
-The Settings tab saves name, address, email, phone, VAT number, bank details and a default hourly rate to `.env` in this folder.
-
-- `.env` is a dotfile, mode 0600 (owner only), written atomically, and in `.gitignore`.
-- The page never shows the full account number or sort code; saved values come back masked and are kept unless you type a new one.
-- Blank fields leave the template's own text alone. "Fill from template" copies the name and bank details currently in the template.
-- Address, email, phone and VAT number print as lines under the name. If there is no VAT number, the VAT note (for example "VAT not applicable") prints instead.
-- Bank details replace the payment table values. Every invoice gets a "Payment reference" row (the invoice number). With payment terms set, it also gets a "Payment due" row, counted from the invoice date.
-
-## Notes
-
-- Output: `~/Documents/Work/Invoices/<Client>/<number>_<Name>_<Client>-Invoice.docx` and `.pdf`. Set `INVOICE_OUT` to write elsewhere, `INVOICE_ENV` to use another `.env`, `INVOICE_PORT` for another port.
-- Numbers: the form suggests `PREFIX-YYYY-NNN` from files already in the invoices folder.
-- The server listens on 127.0.0.1 only, checks the Host header, and serves PDFs only from the output folder.
-- LibreOffice wraps narrow columns with its default cell margins, so the generator sets small margins on every table.
+`npm run build` uses `scripts/build-mac.sh`, which reads the signing certificate from the login keychain. It prefers Developer ID Application and falls back to Apple Development, which only runs on the Mac that built it. Notarising needs a Developer ID certificate plus `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. No names or IDs are stored in the repo.
