@@ -30,9 +30,11 @@ nav button { background:none; border:0; font:inherit; color:var(--mute); cursor:
 nav button.on { color:var(--ink); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:24px; }
 label { display:block; font-size:12px; color:var(--mute); margin:0 0 6px; }
-input { width:100%; padding:10px 12px; font:inherit; color:var(--ink); background:transparent;
+input, textarea { width:100%; padding:10px 12px; font:inherit; color:var(--ink); background:transparent;
         border:1px solid var(--line); border-radius:10px; outline:none; }
-input:focus { border-color:var(--mute); }
+textarea { resize:none; }
+input:focus, textarea:focus { border-color:var(--mute); }
+.warn { color:#c77d00; font-size:12px; margin-top:6px; display:none; }
 .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
 .full { grid-column:1 / -1; }
 h2 { font-size:12px; font-weight:500; color:var(--mute); text-transform:uppercase; letter-spacing:.06em; margin:28px 0 12px; }
@@ -62,9 +64,10 @@ footer { text-align:center; margin-top:28px; }
 <section id="new" class="card">
   <div class="grid">
     <div class="full"><label>Bill to</label><input id="bill_to" placeholder="Jane Smith, Acme Ltd" autofocus></div>
+    <div class="full"><label>Client address (optional)</label><textarea id="bill_addr" rows="2" placeholder="1 High Street, Town, AB1 2CD"></textarea></div>
     <div class="full"><label>Project</label><input id="project" placeholder="Website redesign"></div>
     <div><label>Invoice number</label><input id="number"></div>
-    <div><label>Invoice date</label><input id="date" type="date"></div>
+    <div><label>Invoice date</label><input id="date" type="date"><div class="warn" id="warn">Some work is dated after this invoice date.</div></div>
   </div>
   <h2>Work</h2>
   <div id="lines"></div>
@@ -122,7 +125,14 @@ function lineData() {
     return { date: d ? `${dd}/${m}/${y}` : "", description: desc, hours: h, rate: rt };
   });
 }
+function checkDates() {
+  const invoice = $("date").value;
+  const late = [...$("lines").children].some(r => { const d = r.querySelector("input").value; return d && invoice && d > invoice; });
+  $("warn").style.display = late ? "block" : "none";
+}
+$("date").addEventListener("input", checkDates);
 function sum() {
+  checkDates();
   let hrs = 0, total = 0;
   for (const l of lineData()) { const h = parseFloat(l.hours) || 0; hrs += h; total += h * (parseFloat(l.rate) || 0); }
   $("hrs").textContent = hrs.toFixed(1) + " hours";
@@ -145,7 +155,7 @@ $("go").onclick = async () => {
   const [y, m, d] = $("date").value.split("-");
   const long = new Date(+y, m - 1, +d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
   const body = { number: $("number").value.trim(), date: long, bill_to: $("bill_to").value.trim(),
-                 project: $("project").value.trim(), lines: lineData().filter(l => l.description || l.hours) };
+                 bill_to_address: $("bill_addr").value.trim(), project: $("project").value.trim(), lines: lineData().filter(l => l.description || l.hours) };
   $("go").disabled = true;
   try {
     const r = await fetch("/generate", { method: "POST", body: JSON.stringify(body) });
@@ -269,10 +279,12 @@ class Handler(BaseHTTPRequestHandler):
                 merged = gen.merge_saved(payload)
                 if merged["DEFAULT_RATE"]:
                     Decimal(merged["DEFAULT_RATE"])
+                if merged["PAYMENT_TERMS_DAYS"] and not merged["PAYMENT_TERMS_DAYS"].isdigit():
+                    raise InvalidOperation
                 gen.save_config(merged)
                 self.send(200, json.dumps({"rate": merged["DEFAULT_RATE"]}))
             except InvalidOperation:
-                self.send(400, json.dumps({"error": "Default rate must be a number"}))
+                self.send(400, json.dumps({"error": "Default rate and payment terms must be numbers"}))
         elif self.path == "/reveal":
             path = self.safe_path(payload.get("path", ""))
             if path:

@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -33,6 +33,8 @@ FIELDS = {
     "EMAIL": ("Email", False),
     "PHONE": ("Phone", False),
     "VAT_NUMBER": ("VAT number", False),
+    "VAT_NOTE": ("VAT note if not registered (e.g. VAT not applicable)", False),
+    "PAYMENT_TERMS_DAYS": ("Payment terms (days)", False),
     "ACCOUNT_NAME": ("Account name", False),
     "ACCOUNT_NUMBER": ("Account number", True),
     "SORT_CODE": ("Sort code", True),
@@ -101,7 +103,8 @@ def fill(xml, placeholder, value):
     old = f">{placeholder}<"
     if old not in xml:
         raise ValueError(f"template has no {placeholder}")
-    return xml.replace(old, f">{escape(value)}<", 1)
+    text = escape(value).replace("\n", '</w:t><w:br/><w:t xml:space="preserve">')
+    return xml.replace(old, f">{text}<", 1)
 
 
 def build_lines(lines):
@@ -158,7 +161,7 @@ def template_details(template=TEMPLATE):
             "ACCOUNT_NUMBER": pay.get("Account number:", ""), "SORT_CODE": pay.get("Sort code:", "")}
 
 
-def apply_config(xml, config):
+def apply_config(xml, config, extra_rows=()):
     """Put the saved name, contact lines and bank details into the template."""
     tables = re.findall(r"<w:tbl>.*?</w:tbl>", xml, re.S)
     head_end = xml.find("<w:tbl>")
@@ -167,7 +170,7 @@ def apply_config(xml, config):
     new_name = set_text(name_para, config["NAME"]) if config["NAME"] else name_para
 
     contact = [config["ADDRESS"], " · ".join(x for x in (config["EMAIL"], config["PHONE"]) if x),
-               f"VAT number: {config['VAT_NUMBER']}" if config["VAT_NUMBER"] else ""]
+               f"VAT number: {config['VAT_NUMBER']}" if config["VAT_NUMBER"] else config["VAT_NOTE"]]
     contact = [c for c in contact if c]
     if contact:
         def spaced(para, after):
@@ -185,11 +188,33 @@ def apply_config(xml, config):
     for label, cell, row in payment_rows(pay):
         if wanted.get(label):
             new_pay = new_pay.replace(row, row.replace(cell, set_text(cell, wanted[label]), 1), 1)
+    if extra_rows:
+        last = [row for _, _, row in payment_rows(new_pay)][-1]
+        label_cell, value_cell = re.findall(r"<w:tc>.*?</w:tc>", last, re.S)[:2]
+        added = "".join(last.replace(label_cell, set_text(label_cell, label), 1)
+                        .replace(value_cell, set_text(value_cell, value), 1) for label, value in extra_rows)
+        new_pay = new_pay.replace(last, last + added, 1)
     return xml.replace(pay, new_pay, 1)
+
+
+def payment_extras(data, config):
+    """Reference and due date rows added under the bank details."""
+    extras = [("Payment reference:", data["number"])]
+    days = str(config["PAYMENT_TERMS_DAYS"]).strip()
+    if days:
+        try:
+            due = datetime.strptime(data["date"], "%d %B %Y") + timedelta(days=int(days))
+            extras.append(("Payment due:", f"{due.day} {due:%B %Y} ({days} days)"))
+        except ValueError:
+            pass
+    return extras
 
 
 def render_docx(data, template=TEMPLATE, config=None):
     rows, total, total_hours = build_lines(data["lines"])
+    config = load_config() if config is None else config
+    address = (data.get("bill_to_address") or "").strip()
+    bill_to = data["bill_to"] + ("\n" + address if address else "")
     with zipfile.ZipFile(template) as z:
         parts = {n: z.read(n) for n in z.namelist()}
     xml = parts["word/document.xml"].decode("utf8")
@@ -199,7 +224,7 @@ def render_docx(data, template=TEMPLATE, config=None):
     for placeholder, value in (
         ("[Invoice number]", data["number"]),
         ("[Date]", data["date"]),
-        ("[Client contact, Client company]", data["bill_to"]),
+        ("[Client contact, Client company]", bill_to),
         ("[Project name]", data["project"]),
     ):
         head = fill(head, placeholder, value)
@@ -221,7 +246,7 @@ def render_docx(data, template=TEMPLATE, config=None):
 
     for old, new in ((t_head, head), (t_work, work), (t_total, totals)):
         xml = xml.replace(old, new, 1)
-    xml = apply_config(xml, load_config() if config is None else config)
+    xml = apply_config(xml, config, payment_extras(data, config))
     xml = tighten_tables(xml)
     parts["word/document.xml"] = xml.encode("utf8")
     return parts

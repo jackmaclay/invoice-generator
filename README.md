@@ -26,11 +26,11 @@ By default the template is `~/Documents/Work/Invoices/template.docx` (override w
 
 ```json
 {"number": "AL-2026-001", "date": "4 November 2026", "bill_to": "Jane Smith, Acme Ltd",
- "project": "Website redesign",
+ "bill_to_address": "1 High Street\nTown, AB1 2CD", "project": "Website redesign",
  "lines": [{"date": "04/11/2026", "description": "...", "hours": "2.5", "rate": "20"}]}
 ```
 
-A line with `amount` and no hours or rate is a flat fee. `date` defaults to today. `client` (optional) names the output folder; it defaults to the part of `bill_to` after the last comma. The duplicate button on a form line copies it with the date one day later.
+A line with `amount` and no hours or rate is a flat fee. `bill_to_address` is optional (one line per `\n`). `date` defaults to today. The form warns if any line is dated after the invoice date. `client` (optional) names the output folder; it defaults to the part of `bill_to` after the last comma. The duplicate button on a form line copies it with the date one day later.
 
 ## Private details
 
@@ -39,7 +39,8 @@ The Settings tab saves name, address, email, phone, VAT number, bank details and
 - `.env` is a dotfile, mode 0600 (owner only), written atomically, and in `.gitignore`.
 - The page never shows the full account number or sort code; saved values come back masked and are kept unless you type a new one.
 - Blank fields leave the template's own text alone. "Fill from template" copies the name and bank details currently in the template.
-- Address, email, phone and VAT number print as lines under the name; bank details replace the payment table values.
+- Address, email, phone and VAT number print as lines under the name. If there is no VAT number, the VAT note (for example "VAT not applicable") prints instead.
+- Bank details replace the payment table values. Every invoice gets a "Payment reference" row (the invoice number). With payment terms set, it also gets a "Payment due" row, counted from the invoice date.
 
 ## Notes
 
