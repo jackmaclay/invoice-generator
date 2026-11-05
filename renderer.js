@@ -63,6 +63,9 @@ const find = (id) => S.history.find((e) => e.id === id) || (S.ephemeral && S.eph
 function renderSide() {
   $('#nav-new').classList.toggle('on', S.view === 'new');
   $('#nav-settings').classList.toggle('on', S.view === 'settings');
+  const who = (S.values.NAME || '').trim();
+  $('#who').textContent = who || 'Settings';
+  $('#av').textContent = (who[0] || 'S').toUpperCase();
   $('#hist-label').hidden = !S.keepHistory;
   const box = $('#history');
   if (!S.keepHistory) { box.innerHTML = ''; return; }

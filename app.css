@@ -23,7 +23,7 @@ input, textarea, select { font:inherit; color:inherit; user-select:text; }
 .nav, .row { display:flex; align-items:center; gap:8px; padding:6px 9px; border-radius:9px; width:100%; text-align:left; }
 .nav:hover, .row:hover { background:var(--hover); }
 .nav.on, .row.on { background:var(--active); }
-.nav svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; flex:none; }
+.me svg, .nav svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; flex:none; }
 .label { color:var(--mute); font-size:11px; font-weight:600; padding:10px 9px 4px; }
 .hist { overflow-y:auto; min-height:0; flex:1; }
 .group-h { color:var(--mute); font-size:11px; padding:9px 9px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -103,3 +103,11 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .paper .pay td { padding:1px 0; } .paper .pay td:first-child { font-weight:700; width:45%; }
 .paper .thanks { margin-top:15px; }
 .paper .faint { color:#aaa; }
+
+/* settings anchored to the bottom of the sidebar, like Claude's account row */
+.foot { flex:none; border-top:.5px solid var(--sep); margin:6px -8px 0; padding:8px 8px 0; }
+.me { display:flex; align-items:center; gap:10px; width:100%; padding:6px 9px; border-radius:9px; text-align:left; }
+.me:hover { background:var(--hover); } .me.on { background:var(--active); }
+.me .av { width:26px; height:26px; border-radius:50%; background:var(--active); display:grid; place-items:center; font-size:12px; font-weight:600; flex:none; }
+.me .who { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.me svg { color:var(--mute); margin-left:auto; }
