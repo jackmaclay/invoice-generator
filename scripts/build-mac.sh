@@ -24,3 +24,6 @@ if [ "$kind" != "Developer ID Application" ]; then
   echo "Note: this build runs on this Mac only. Sharing it needs a Developer ID Application certificate and notarisation."
 fi
 npx electron-builder --mac "$@"
+
+# A full build supersedes any hotfixed UI files.
+rm -rf "$HOME/Library/Application Support/Invoice/ui"

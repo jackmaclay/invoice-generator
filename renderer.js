@@ -4,7 +4,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const today = () => iso(new Date());
-const gbp = (n) => '£' + n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const currentCurrency = () => (S.currencies || []).find((c) => c.code === S.values.CURRENCY) || { symbol: '£' };
+const symbolOf = () => currentCurrency().symbol;
+const gbp = (n) => { const d = currentCurrency().decimals === 0 ? 0 : 2; return symbolOf() + n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }); };
 const longFromISO = (s) => { const [y, m, d] = s.split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
 const isoFromLong = (text) => {
   const m = /^(\d{1,2}) ([A-Za-z]+) (\d{4})$/.exec(String(text).trim());
@@ -26,37 +28,6 @@ const GROUPS = [
 const HINTS = { ADDRESS: 'Street, town, postcode', VAT_NOTE: 'VAT not applicable', PAYMENT_TERMS_DAYS: '14', DEFAULT_RATE: '20' };
 
 // ---------- the invoice, drawn like the Word template ----------
-function paperHTML({ profile: p, number, dateISO, billTo, address, project, lines }) {
-  const contact = [p.ADDRESS, [p.EMAIL, p.PHONE].filter(Boolean).join(' · '), p.VAT_NUMBER ? `VAT number: ${p.VAT_NUMBER}` : p.VAT_NOTE].filter(Boolean);
-  const shown = lines.filter((l) => l.description || l.hours);
-  let hours = 0;
-  let total = 0;
-  const rows = shown.map((l) => {
-    const h = parseFloat(l.hours) || 0;
-    const r = parseFloat(l.rate) || 0;
-    hours += h;
-    total += h * r;
-    return `<tr><td>${esc(l.date)}</td><td>${esc(l.description)}</td><td class="n">${h ? h.toFixed(1) : ''}</td><td class="n">${r ? gbp(r) : ''}</td><td class="n">${h && r ? gbp(h * r) : ''}</td></tr>`;
-  }).join('') || '<tr><td class="faint">DD/MM/YYYY</td><td class="faint">Description of work</td><td class="faint n">0.0</td><td class="faint n">£0.00</td><td class="faint n">£0.00</td></tr>';
-  const due = p.PAYMENT_TERMS_DAYS && dateISO ? longFromISO(addDays(dateISO, Number(p.PAYMENT_TERMS_DAYS))) : '';
-  const first = (p.NAME || '').split(' ')[0];
-  const billLines = [billTo, ...String(address || '').split('\n').filter(Boolean)].map(esc).join('<br>');
-  return `<div class="paper"><h2>INVOICE</h2>
-    <div class="nm"><div>${esc(p.NAME) || '&nbsp;'}</div>${contact.map((c) => `<div>${esc(c)}</div>`).join('')}</div>
-    <table class="meta"><tr><td>Invoice number:</td><td>${esc(number) || '<span class="faint">[Invoice number]</span>'}</td></tr>
-      <tr><td>Invoice date:</td><td>${dateISO ? longFromISO(dateISO) : ''}</td></tr>
-      <tr><td>Bill to:</td><td>${billLines || '<span class="faint">[Client contact, Client company]</span>'}</td></tr>
-      <tr><td>Project:</td><td>${esc(project) || '<span class="faint">[Project name]</span>'}</td></tr></table>
-    <h3>Work performed</h3>
-    <table class="work"><tr><th>Date</th><th>Description</th><th>Hours</th><th>Rate</th><th>Amount</th></tr>${rows}</table>
-    <table class="tt"><tr><td>Total hours</td><td>${hours.toFixed(1)}</td></tr><tr><td><b>Total due</b></td><td><b>${gbp(total)}</b></td></tr></table>
-    <h3>Payment details</h3>
-    <table class="pay"><tr><td>Account name:</td><td>${esc(p.ACCOUNT_NAME)}</td></tr><tr><td>Account number:</td><td>${esc(tail(p.ACCOUNT_NUMBER))}</td></tr>
-      <tr><td>Sort code:</td><td>${esc(tail(p.SORT_CODE))}</td></tr><tr><td>Payment reference:</td><td>${esc(number)}</td></tr>
-      ${due ? `<tr><td>Payment due:</td><td>${esc(due)} (${esc(p.PAYMENT_TERMS_DAYS)} days)</td></tr>` : ''}</table>
-    <div class="thanks">Thanks,<br>${esc(first)}</div></div>`;
-}
-
 // ---------- sidebar ----------
 const find = (id) => S.history.find((e) => e.id === id) || (S.ephemeral && S.ephemeral.id === id ? S.ephemeral : null);
 
@@ -88,17 +59,61 @@ async function reload() {
     S.values = Object.fromEntries(cfg.fields.map((f) => [f.key, f.value]));
     S.fields = cfg.fields;
     S.keepHistory = cfg.keepHistory;
+    S.currencies = cfg.currencies;
+    S.accents = cfg.accents;
+    S.version = cfg.version;
   }
   if (hist.ok) { S.history = hist.items; S.clients = hist.clients; }
 }
 
 function go(view, id = null) {
+  clearTimeout(PV.timer); PV.seq += 1;
+  S.collect = null;
   S.view = view;
   S.id = id;
   renderSide();
   if (view === 'new') viewNew();
   else if (view === 'settings') viewSettings();
   else viewDetail(find(id));
+}
+
+// ---------- preview: the exact HTML the PDF is printed from ----------
+const PV = { seq: 0, timer: null };
+const PAGE_W = 794; // A4 at 96 dpi
+function fitPreview() {
+  const wrap = document.querySelector('#preview .pvframe');
+  const frame = wrap && wrap.querySelector('iframe');
+  if (!frame) return;
+  const scale = wrap.clientWidth / PAGE_W;
+  frame.style.transform = `scale(${scale})`;
+  wrap.style.height = `${frame.clientHeight * scale}px`;
+}
+window.addEventListener('resize', fitPreview);
+function showHTML(box, html) {
+  let frame = box.querySelector('iframe');
+  if (!frame) {
+    box.innerHTML = '<div class="pvframe"><iframe sandbox="allow-same-origin" title="Invoice preview"></iframe></div>';
+    frame = box.querySelector('iframe');
+    frame.addEventListener('load', () => {
+      const doc = frame.contentDocument;
+      frame.style.height = `${Math.max(1123, doc ? doc.documentElement.scrollHeight : 0)}px`;
+      fitPreview();
+    });
+  }
+  frame.srcdoc = html;
+  fitPreview();
+}
+function requestPreview(build, delay) {
+  clearTimeout(PV.timer);
+  PV.timer = setTimeout(async () => {
+    const seq = ++PV.seq;
+    const r = await build();
+    const box = $('#preview');
+    if (seq !== PV.seq || !box) return;
+    if (r.ok && r.html) showHTML(box, r.html);
+    else if (r.ok && r.image) box.innerHTML = `<img class="pvimg" src="${r.image}" alt="Invoice preview">`;
+    else if (!r.ok) box.innerHTML = `<div class="pvempty">Preview unavailable: ${esc(r.error)}</div>`;
+  }, delay);
 }
 
 // ---------- new invoice ----------
@@ -132,8 +147,33 @@ function readForm() {
   };
 }
 
+// The unfinished invoice survives relaunches and rebuilds. Cleared once it is generated.
+const DRAFT_KEY = 'invoice-draft';
+function saveDraft(f) {
+  try {
+    const empty = !f.billTo && !f.address && !f.project && f.lines.every((l) => !l.description && !l.hours);
+    if (empty) localStorage.removeItem(DRAFT_KEY);
+    else localStorage.setItem(DRAFT_KEY, JSON.stringify({ number: f.number, date: f.dateISO, billTo: f.billTo, address: f.address, project: f.project, lines: f.lines.map((l) => ({ date: l.iso, description: l.description, hours: l.hours, rate: l.rate })) }));
+  } catch (e) { console.warn(`draft not saved: ${e.message}`); }
+}
+function loadDraft() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    return d && Array.isArray(d.lines) && d.lines.length ? d : null;
+  } catch { return null; }
+}
+const clearDraft = () => { try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } };
+
+function bodyFrom(f) {
+  return {
+    number: f.number, date: f.dateISO ? longFromISO(f.dateISO) : '', bill_to: f.billTo, bill_to_address: f.address, project: f.project,
+    lines: f.lines.filter((l) => l.description || l.hours).map(({ date, description, hours, rate }) => ({ date, description, hours, rate })),
+  };
+}
+
 function refresh() {
   const f = readForm();
+  if (S.view === 'new' && !S.editId) saveDraft(f);
   const used = f.lines.filter((l) => l.description || l.hours);
   const hours = used.reduce((a, l) => a + (parseFloat(l.hours) || 0), 0);
   const total = used.reduce((a, l) => a + (parseFloat(l.hours) || 0) * (parseFloat(l.rate) || 0), 0);
@@ -141,14 +181,14 @@ function refresh() {
   const terms = S.values.PAYMENT_TERMS_DAYS;
   $('#sub').textContent = `${hours.toFixed(1)} hours${terms && f.dateISO ? ` · due ${longFromISO(addDays(f.dateISO, Number(terms)))}` : ''}`;
   $('#warn').hidden = !f.lines.some((l) => l.iso && f.dateISO && l.iso > f.dateISO);
-  $('#preview').innerHTML = paperHTML({ profile: S.values, ...f });
+  requestPreview(() => api.previewHtml({ data: bodyFrom(f) }), 80);
 }
 
 async function suggestNumber() {
   const bill = $('#f-bill').value.trim();
   if (!bill) return;
   const known = S.clients.find((c) => c.billTo.toLowerCase() === bill.toLowerCase());
-  if (known && !$('#f-addr').value.trim()) $('#f-addr').value = known.address;
+  if (known && !$('#f-addr').value.trim()) { $('#f-addr').value = known.address; refresh(); }
   if (S.nextTouched) return;
   const name = company(bill);
   const words = name.split(/\s+/);
@@ -157,9 +197,11 @@ async function suggestNumber() {
   if (res.ok) { $('#f-number').value = res.number; refresh(); }
 }
 
-function viewNew(prefill = null) {
-  $('#title').textContent = 'New invoice';
-  S.nextTouched = !!(prefill && prefill.number);
+function viewNew(prefill = null, editId = null) {
+  S.editId = editId;
+  const draft = prefill ? null : loadDraft();
+  $('#title').textContent = editId ? 'Edit invoice' : 'New invoice';
+  S.nextTouched = !!((prefill && prefill.number) || (draft && draft.number));
   $('#view').innerHTML = `<div class="cols"><div class="form">
     <p class="cap">Client</p><div class="g">
       <div class="fr"><label>Bill to</label><input id="f-bill" list="clients" placeholder="Jane Smith, Acme Ltd" autocomplete="off"></div>
@@ -171,14 +213,19 @@ function viewNew(prefill = null) {
     <p class="cap">Work</p><div class="g" id="lines"></div>
     <button class="link" id="add">Add line</button>
     <div class="warn" id="warn" hidden>Some work is dated after the invoice date.</div>
-    <div class="bar"><button class="btn primary" id="go">Generate</button><span class="note" id="msg"></span>
+    <div class="bar"><button class="btn primary" id="go">Save</button><span class="note" id="msg"></span>
       <div class="tot"><div class="note" id="sub"></div><b id="tot"></b></div></div>
   </div><div class="preview" id="preview"></div></div>
   <datalist id="clients">${S.clients.map((c) => `<option value="${esc(c.billTo)}">`).join('')}</datalist>`;
   $('#f-date').value = today();
   if (prefill) {
     $('#f-bill').value = prefill.billTo; $('#f-addr').value = prefill.address; $('#f-project').value = prefill.project; $('#f-number').value = prefill.number || '';
+    if (prefill.dateISO) $('#f-date').value = prefill.dateISO;
     prefill.lines.forEach((l) => $('#lines').appendChild(lineRow(l)));
+  } else if (draft) {
+    $('#f-bill').value = draft.billTo || ''; $('#f-addr').value = draft.address || ''; $('#f-project').value = draft.project || ''; $('#f-number').value = draft.number || '';
+    if (draft.date) $('#f-date').value = draft.date;
+    draft.lines.forEach((l) => $('#lines').appendChild(lineRow(l)));
   } else {
     $('#lines').appendChild(lineRow());
   }
@@ -193,16 +240,15 @@ function viewNew(prefill = null) {
 
 async function generate() {
   const f = readForm();
-  const body = {
-    number: f.number, date: f.dateISO ? longFromISO(f.dateISO) : '', bill_to: f.billTo, bill_to_address: f.address, project: f.project,
-    lines: f.lines.filter((l) => l.description || l.hours).map(({ date, description, hours, rate }) => ({ date, description, hours, rate })),
-  };
+  const body = { ...bodyFrom(f), editId: S.editId || undefined };
   const msg = $('#msg');
   msg.className = 'note'; msg.textContent = 'Generating…';
   $('#go').disabled = true;
   const res = await api.generate(body);
   $('#go').disabled = false;
   if (!res.ok) { msg.className = 'note err'; msg.textContent = res.error; return; }
+  if (!body.editId) clearDraft();
+  delete S.emails[body.editId];
   S.emails[res.entry.id] = res.email;
   S.ephemeral = res.entry;
   await reload();
@@ -225,13 +271,12 @@ function viewDetail(entry) {
       <div class="info"><span>Total</span><span class="stat">${status !== 'draft' ? `<i class="dot ${status}"></i>` : ''}${esc(entry.total)}</span></div>
       ${entry.dueISO ? `<div class="info"><span>Due</span><span>${esc(longFromISO(entry.dueISO))}${status === 'overdue' ? ' · overdue' : ''}</span></div>` : ''}</div>
     ${S.history.some((e) => e.id === entry.id) ? `<p class="cap">Status</p><div class="seg" id="seg">${segment}</div>` : ''}
-    <div class="bar"><button class="btn primary" id="copy">Copy email</button><button class="btn" id="pdf">Open PDF</button><button class="btn" id="rev">Show in Finder</button><button class="btn" id="dup">Duplicate as new</button></div>
+    <div class="bar"><button class="btn primary" id="copy">Copy email</button><button class="btn" id="pdf">Open PDF</button><button class="btn" id="rev">Show in Finder</button><button class="btn" id="edit">Edit</button><button class="btn" id="dup">Duplicate as new</button></div>
     <div class="bar"><span class="note" id="msg"></span></div>
     ${S.history.some((e) => e.id === entry.id) ? '<div class="bar"><button class="btn danger" id="del">Remove from history</button></div>' : ''}
-  </div><div class="preview">${paperHTML({
-    profile: S.values, number: d.number, dateISO: isoFromLong(d.date), billTo: d.bill_to, address: d.bill_to_address, project: d.project,
-    lines: d.lines.map((l) => ({ ...l, date: l.date })),
-  })}</div></div>`;
+  </div><div class="preview" id="preview"></div></div>`;
+  if (entry.pdf) requestPreview(() => api.previewPdf(entry.pdf), 0);
+  else requestPreview(() => api.previewHtml({ data: d, config: null }), 0);
   const msg = $('#msg');
   $('#pdf').onclick = async () => { const r = await api.openFile(entry.pdf); if (!r.ok) { msg.className = 'note err'; msg.textContent = 'The PDF has moved or been deleted.'; } };
   $('#rev').onclick = () => api.reveal(entry.pdf || entry.docx);
@@ -246,6 +291,10 @@ function viewDetail(entry) {
     billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '',
     lines: d.lines.map((l) => ({ date: isoFromDMY(l.date) || today(), description: l.description, hours: l.hours, rate: l.rate })),
   });
+  $('#edit').onclick = () => viewNew({
+    billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: d.number, dateISO: isoFromLong(d.date),
+    lines: d.lines.map((l) => ({ date: isoFromDMY(l.date) || today(), description: l.description, hours: l.hours, rate: l.rate })),
+  }, S.history.some((e) => e.id === entry.id) ? entry.id : null);
   const seg = $('#seg');
   if (seg) seg.querySelectorAll('button').forEach((b) => { b.onclick = async () => { await api.updateEntry(entry.id, { status: b.dataset.s }); await reload(); go('detail', entry.id); }; });
   const del = $('#del');
@@ -262,11 +311,12 @@ function typedValues() {
   return v;
 }
 function settingsPreview() {
-  const p = typedValues();
-  $('#preview').innerHTML = paperHTML({
-    profile: p, number: 'AL-2026-001', dateISO: today(), billTo: 'Jane Smith, Acme Ltd', address: '1 High Street\nTown, AB1 2CD', project: 'Website redesign',
-    lines: [{ date: dmyFromISO(today()), description: 'Development work', hours: '8', rate: p.DEFAULT_RATE || '20' }],
-  });
+  const values = S.collect ? S.collect() : typedValues();
+  const data = {
+    number: 'AL-2026-001', date: longFromISO(today()), bill_to: 'Jane Smith, Acme Ltd', bill_to_address: '1 High Street\nTown, AB1 2CD', project: 'Website redesign',
+    lines: [{ date: dmyFromISO(today()), description: 'Development work', hours: '8', rate: values.DEFAULT_RATE || '20' }],
+  };
+  requestPreview(() => api.previewHtml({ data, config: values }), 120);
 }
 
 function viewSettings() {
@@ -278,7 +328,14 @@ function viewSettings() {
     <p class="cap">App</p><div class="g">
       <div class="fr"><label>Appearance</label><div style="justify-self:end" class="seg" id="appearance">
         ${['system', 'light', 'dark'].map((a) => `<button data-a="${a}">${a[0].toUpperCase() + a.slice(1)}</button>`).join('')}</div></div>
+      <div class="fr"><label>Invoice style</label><div style="justify-self:end" class="seg" id="style">
+        ${['classic', 'modern', 'minimal'].map((a) => `<button data-a="${a}">${a[0].toUpperCase() + a.slice(1)}</button>`).join('')}</div></div>
+      <div class="fr"><label>Accent colour</label><div class="swatches" id="accent">
+        ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(a.name)}" style="background:#${a.hex}"></button>`).join('')}</div></div>
+      <div class="fr"><label>Currency</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>Keep invoice history</label><button class="sw" id="keep" role="switch"></button></div>
+      <div class="fr"><label>Log files</label><button class="link" id="logs" style="justify-self:end;padding:0">Open folder</button></div>
+      <div class="fr"><label>Version</label><span style="justify-self:end;color:var(--dim, inherit)">${esc(S.version || '')}</span></div>
       <div class="fr"><label>History</label><button class="link" id="clear" style="justify-self:end;padding:0">Clear history</button></div></div>
     <div class="bar"><button class="btn primary" id="save">Save</button><button class="btn" id="tpl">Import from template</button><span class="note" id="msg"></span></div>
   </div><div class="preview" id="preview"></div></div>`;
@@ -288,13 +345,23 @@ function viewSettings() {
   }
   let appearance = S.values.APPEARANCE || 'system';
   let keep = S.values.KEEP_HISTORY !== 'off';
+  let style = S.values.STYLE || 'classic';
+  let accent = S.values.ACCENT || '2563EB';
   const paint = () => {
     $('#appearance').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === appearance));
     $('#keep').classList.toggle('on', keep);
+    $('#style').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === style));
+    $('#accent').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === accent));
+    $('#accent').closest('.fr').hidden = style === 'classic';
   };
+  $('#currency').value = S.values.CURRENCY || 'GBP';
+  $('#currency').onchange = () => { settingsPreview(); };
+  $('#logs').onclick = () => api.openLogs();
   paint();
   $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); }; });
   $('#keep').onclick = () => { keep = !keep; paint(); };
+  $('#style').querySelectorAll('button').forEach((b) => { b.onclick = () => { style = b.dataset.a; paint(); settingsPreview(); }; });
+  $('#accent').querySelectorAll('button').forEach((b) => { b.onclick = () => { accent = b.dataset.a; paint(); settingsPreview(); }; });
   $('#view').addEventListener('input', settingsPreview);
   const msg = $('#msg');
   const clear = $('#clear');
@@ -310,12 +377,17 @@ function viewSettings() {
     settingsPreview();
     msg.className = 'note'; msg.textContent = 'Imported. Press Save to keep it.';
   };
-  $('#save').onclick = async () => {
+  S.collect = () => {
     const values = {};
     document.querySelectorAll('input[data-key]').forEach((el) => { values[el.dataset.key] = el.value; });
     values.APPEARANCE = appearance;
+    values.CURRENCY = $('#currency').value;
+    values.STYLE = style; values.ACCENT = accent;
     values.KEEP_HISTORY = keep ? 'on' : 'off';
-    const r = await api.saveConfig(values);
+    return values;
+  };
+  $('#save').onclick = async () => {
+    const r = await api.saveConfig(S.collect());
     if (!r.ok) { msg.className = 'note err'; msg.textContent = r.error; return; }
     await reload(); renderSide(); viewSettings();
     const m = $('#msg'); m.className = 'note ok'; m.textContent = 'Saved';

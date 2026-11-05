@@ -2,15 +2,30 @@
 const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme } = require('electron');
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const gen = require('./src/generator');
 const cfg = require('./src/config');
 const { createHistory } = require('./src/history');
 const { createClients } = require('./src/clients');
 const { effectiveStatus } = require('./src/status');
+const preview = require('./src/preview');
+const invoice = require('./src/invoice');
+const { htmlToPdf } = require('./src/pdf');
 
 if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_USERDATA);
 
 const TEST = process.env.INVOICE_TEST === '1';
+const { createLogger } = require('./src/log');
+const log = createLogger(process.env.INVOICE_LOG || path.join(app.getPath('userData'), 'logs'));
+process.on('uncaughtException', (e) => { log.error(`uncaughtException: ${e.stack || e}`); });
+process.on('unhandledRejection', (e) => { log.error(`unhandledRejection: ${e && e.stack || e}`); });
+
+// One window only: a second launch focuses the first.
+if (!TEST && !app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+});
 let store;
 let history;
 let clients;
@@ -35,6 +50,13 @@ const applyAppearance = (values) => {
   nativeTheme.themeSource = ['light', 'dark'].includes(values.APPEARANCE) ? values.APPEARANCE : 'system';
 };
 
+// Hotfix: index.html, app.css and renderer.js in <userData>/ui replace the bundled copies, so UI changes
+// ship with `npm run hotfix` and a relaunch. Full builds delete that folder. preload.js is never overridden.
+function uiRoot() {
+  const dir = path.join(app.getPath('userData'), 'ui');
+  return fs.existsSync(path.join(dir, 'index.html')) ? dir : __dirname;
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1120,
@@ -54,23 +76,51 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.loadFile(path.join(__dirname, 'index.html'));
+  win.loadFile(path.join(uiRoot(), 'index.html'));
+  win.webContents.on('console-message', (_e, level, message) => { if (level >= 2) log.warn(`renderer: ${message}`); });
+  win.webContents.on('render-process-gone', (_e, d) => log.error(`renderer gone: ${d.reason}`));
+  win.webContents.on('did-fail-load', (_e, code, desc) => log.error(`load failed: ${code} ${desc}`));
+  win.on('unresponsive', () => log.warn('window unresponsive'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   return win;
 }
 
 const inOutputFolder = (p) => path.resolve(String(p)).startsWith(path.resolve(gen.outRoot()) + path.sep);
-const guard = (fn) => async (_event, ...args) => {
+const guard = (name, fn) => async (_event, ...args) => {
+  const started = Date.now();
   try {
-    return { ok: true, ...(await fn(...args)) };
+    const result = { ok: true, ...(await fn(...args)) };
+    const ms = Date.now() - started;
+    if (ms > 2000 || name === 'invoice:generate') log.info(`${name} ok ${ms}ms`);
+    return result;
   } catch (error) {
+    log.error(`${name} failed: ${error.message}`);
     return { ok: false, error: error.message };
   }
 };
 
+// Email sign-off: the profile name, or the old template's name if the profile has none yet.
+const senderName = async (config) => config.NAME || (await gen.templateDetails().catch(() => ({ NAME: '' }))).NAME;
+
 function registerHandlers() {
-  ipcMain.handle('config:get', guard(() => {
+  // Live preview: the exact HTML the PDF is printed from. Real bank details stay in the main process
+  // except inside this document, which is the invoice itself.
+  ipcMain.handle('preview:html', guard('preview:html', (req) => {
+    const config = req.config ? cfg.mergeSaved(store.load(), req.config) : store.load();
+    return { html: invoice.invoiceHTML(req.data || {}, config) };
+  }));
+  ipcMain.handle('preview:pdf', guard('preview:pdf', async (p) => {
+    if (!inOutputFolder(p)) throw new Error('Not an invoice file');
+    const work = path.join(app.getPath('userData'), 'preview');
+    fs.mkdirSync(work, { recursive: true, mode: 0o700 });
+    const copy = path.join(work, 'saved.pdf');
+    fs.copyFileSync(p, copy);
+    const image = await preview.pdfToImage(copy, work);
+    fs.rmSync(copy, { force: true });
+    return { image };
+  }));
+  ipcMain.handle('config:get', guard('config:get', () => {
     const values = store.load();
     const shown = cfg.masked(values);
     return {
@@ -78,83 +128,101 @@ function registerHandlers() {
       rate: values.DEFAULT_RATE,
       terms: values.PAYMENT_TERMS_DAYS,
       keepHistory: keepHistory(values),
+      currencies: cfg.CURRENCIES,
+      accents: cfg.ACCENTS,
+      version: app.getVersion(),
     };
   }));
+  ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
-  ipcMain.handle('config:save', guard((posted) => {
+  ipcMain.handle('config:save', guard('config:save', (posted) => {
     const merged = cfg.mergeSaved(store.load(), posted);
     const problem = cfg.validate(merged);
     if (problem) throw new Error(problem);
     store.save(merged);
     applyAppearance(merged);
+    gen.setCurrency(merged.CURRENCY);
+    log.info('settings saved');
     return { rate: merged.DEFAULT_RATE, terms: merged.PAYMENT_TERMS_DAYS, keepHistory: keepHistory(merged) };
   }));
 
-  ipcMain.handle('config:template', guard(async () => ({ values: await gen.templateDetails() })));
+  ipcMain.handle('config:template', guard('config:template', async () => ({ values: await gen.templateDetails() })));
 
-  ipcMain.handle('invoice:next', guard((prefix) => ({ number: gen.nextNumber(String(prefix || 'INV').toUpperCase()) })));
+  ipcMain.handle('invoice:next', guard('invoice:next', (prefix) => ({ number: gen.nextNumber(String(prefix || 'INV').toUpperCase()) })));
 
-  ipcMain.handle('invoice:generate', guard(async (data) => {
+  ipcMain.handle('invoice:generate', guard('invoice:generate', async (data) => {
     for (const key of ['number', 'bill_to', 'project']) {
       if (!String(data[key] || '').trim()) throw new Error(`${key.replace('_', ' ')} is required`);
     }
     if (!data.lines || !data.lines.length) throw new Error('Add at least one line of work');
     const config = store.load();
+    gen.setCurrency(config.CURRENCY);
+    const editId = data.editId;
+    delete data.editId;
+    const old = editId ? history.get(editId) : null;
     const { total } = gen.buildLines(data.lines);
-    const { docx, pdf } = await gen.generate(data, config);
-    const sender = config.NAME || (await gen.templateDetails()).NAME;
+    const { docx, pdf } = await gen.generate(data, config, { render: htmlToPdf });
+    if (old) {
+      // Editing: drop the old entry, and its files if the name changed.
+      for (const f of [old.docx, old.pdf]) {
+        if (f && f !== docx && f !== pdf && inOutputFolder(f)) { try { fs.unlinkSync(f); } catch { /* already gone */ } }
+      }
+      history.remove(old.id);
+    }
+    const sender = await senderName(config);
     const entry = {
-      id: crypto.randomUUID(),
-      createdAt: new Date().toISOString(),
+      id: old ? old.id : crypto.randomUUID(),
+      createdAt: old ? old.createdAt : new Date().toISOString(),
       number: data.number,
       billTo: data.bill_to,
       project: data.project,
       date: data.date,
       total: gen.money(total),
       dueISO: gen.dueISO(data, config),
-      status: 'draft',
+      status: old ? old.status : 'draft',
       docx,
       pdf,
       data,
     };
     clients.upsert({ billTo: data.bill_to, address: data.bill_to_address || '', prefix: data.number.split('-')[0] });
-    if (keepHistory(config)) history.add(entry);
+    if (keepHistory(config) || old) history.add(entry);
     return { entry: { ...entry, effective: effectiveStatus(entry) }, email: gen.buildEmail(data, total, config, sender) };
   }));
 
-  ipcMain.handle('history:list', guard(() => ({
+  ipcMain.handle('history:list', guard('history:list', () => ({
     items: history.list().map((e) => ({ ...e, effective: effectiveStatus(e) })),
     clients: clients.list(),
   })));
-  ipcMain.handle('history:update', guard((id, patch) => {
+  ipcMain.handle('history:update', guard('history:update', (id, patch) => {
     const allowed = {};
     if (['draft', 'sent', 'paid'].includes(patch.status)) allowed.status = patch.status;
     history.update(id, allowed);
     return {};
   }));
-  ipcMain.handle('history:remove', guard((id) => { history.remove(id); return {}; }));
-  ipcMain.handle('history:clear', guard(() => { history.clear(); return {}; }));
-  ipcMain.handle('history:email', guard(async (id) => {
+  ipcMain.handle('history:remove', guard('history:remove', (id) => { history.remove(id); return {}; }));
+  ipcMain.handle('history:clear', guard('history:clear', () => { history.clear(); return {}; }));
+  ipcMain.handle('history:email', guard('history:email', async (id) => {
     const entry = history.get(id);
     if (!entry) throw new Error('Invoice not found');
     const config = store.load();
+    gen.setCurrency(config.CURRENCY);
     const { total } = gen.buildLines(entry.data.lines);
-    const sender = config.NAME || (await gen.templateDetails()).NAME;
+    const sender = await senderName(config);
     return { email: gen.buildEmail(entry.data, total, config, sender) };
   }));
-  ipcMain.handle('clients:remove', guard((billTo) => { clients.remove(billTo); return {}; }));
+  ipcMain.handle('clients:remove', guard('clients:remove', (billTo) => { clients.remove(billTo); return {}; }));
 
-  ipcMain.handle('file:open', guard((p) => {
+  ipcMain.handle('file:open', guard('file:open', (p) => {
     if (!inOutputFolder(p)) throw new Error('Not an invoice file');
     shell.openPath(p);
     return {};
   }));
-  ipcMain.handle('file:reveal', guard((p) => {
+  ipcMain.handle('file:reveal', guard('file:reveal', (p) => {
     if (!inOutputFolder(p)) throw new Error('Not an invoice file');
     shell.showItemInFolder(p);
     return {};
   }));
-  ipcMain.handle('email:copy', guard(({ html, text }) => {
+  ipcMain.handle('email:copy', guard('email:copy', ({ html, text }) => {
     clipboard.write({ html, text });
     return {};
   }));
@@ -166,6 +234,8 @@ app.whenReady().then(async () => {
   clients = createClients(dataDir());
   await seedProfile();
   applyAppearance(store.load());
+  gen.setCurrency(store.load().CURRENCY);
+  log.info(`start v${app.getVersion()} electron ${process.versions.electron} ${process.platform} ${process.arch}`);
   registerHandlers();
   createWindow();
   app.on('activate', () => {
@@ -173,6 +243,7 @@ app.whenReady().then(async () => {
   });
 });
 
+app.on('before-quit', () => log.info('quit'));
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });

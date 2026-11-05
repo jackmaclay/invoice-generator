@@ -17,20 +17,22 @@ const TABLE = /<w:tbl>.*?<\/w:tbl>/gs;
 const PARA = /<w:p[ >].*?<\/w:p>/gs;
 const ROW = /<w:tr[ >].*?<\/w:tr>/gs;
 const CELL = /<w:tc>.*?<\/w:tc>/gs;
-const CELL_MARGINS = '<w:tblCellMar><w:left w:w="10" w:type="dxa"/><w:right w:w="10" w:type="dxa"/></w:tblCellMar>';
 
 const escapeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-function replaceFirst(text, old, next) {
-  const i = text.indexOf(old);
-  return i < 0 ? text : text.slice(0, i) + next + text.slice(i + old.length);
-}
-
 const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+let symbol = '£';
+let decimals = 2;
+function setCurrency(code) {
+  const found = require('./config').CURRENCIES.find((x) => x.code === code);
+  symbol = found ? found.symbol : '£';
+  decimals = found && found.decimals === 0 ? 0 : 2;
+}
 function money(pence) {
   const sign = pence < 0 ? '-' : '';
   const abs = Math.abs(pence);
-  return `${sign}£${grouped(Math.floor(abs / 100))}.${String(abs % 100).padStart(2, '0')}`;
+  if (decimals === 0) return `${sign}${symbol}${grouped(Math.round(abs / 100))}`;
+  return `${sign}${symbol}${grouped(Math.floor(abs / 100))}.${String(abs % 100).padStart(2, '0')}`;
 }
 const hoursText = (h) => h.toFixed(1);
 const longDate = (d) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
@@ -40,13 +42,6 @@ function parseLongDate(text) {
   const m = /^(\d{1,2}) ([A-Za-z]+) (\d{4})$/.exec(String(text).trim());
   const month = m ? MONTHS.indexOf(m[2]) : -1;
   return month < 0 ? null : new Date(Number(m[3]), month, Number(m[1]), 12);
-}
-
-function fill(xml, placeholder, value) {
-  const old = `>${placeholder}<`;
-  if (!xml.includes(old)) throw new Error(`template has no ${placeholder}`);
-  const text = escapeXml(value).replace(/\n/g, '</w:t><w:br/><w:t xml:space="preserve">');
-  return replaceFirst(xml, old, `>${text}<`);
 }
 
 const present = (v) => v !== undefined && v !== null && String(v).trim() !== '';
@@ -73,15 +68,6 @@ function buildLines(lines) {
 
 const textOf = (fragment) => [...fragment.matchAll(TEXT)].map((m) => m[1]).join('');
 
-function setText(fragment, value) {
-  let done = false;
-  return fragment.replace(TEXT, (whole) => {
-    if (done) return whole;
-    done = true;
-    return whole.replace(/(<w:t(?:\s[^>]*)?>)(.*?)(<\/w:t>)/s, (_, a, __, c) => a + escapeXml(value) + c);
-  });
-}
-
 function paymentRows(table) {
   return (table.match(ROW) || []).map((row) => {
     const cells = row.match(CELL);
@@ -106,44 +92,6 @@ async function templateDetails(template = templatePath()) {
   };
 }
 
-function applyConfig(xml, config, extraRows = []) {
-  const tables = xml.match(TABLE);
-  const headEnd = xml.indexOf('<w:tbl>');
-  const nameParagraph = xml.slice(0, headEnd).match(PARA)[1];
-  let newName = config.NAME ? setText(nameParagraph, config.NAME) : nameParagraph;
-
-  const contact = [
-    config.ADDRESS,
-    [config.EMAIL, config.PHONE].filter(Boolean).join(' · '),
-    config.VAT_NUMBER ? `VAT number: ${config.VAT_NUMBER}` : config.VAT_NOTE,
-  ].filter(Boolean);
-  if (contact.length) {
-    const spaced = (p, after) => replaceFirst(p, '<w:spacing w:after="300"/>', `<w:spacing w:after="${after}"/>`);
-    newName = spaced(newName, 0) + contact
-      .map((c, i) => spaced(setText(nameParagraph, c), i === contact.length - 1 ? 300 : 0)).join('');
-  }
-  const next = replaceFirst(xml, nameParagraph, newName);
-
-  const pay = tables[3];
-  const wanted = { 'Account name:': config.ACCOUNT_NAME, 'Account number:': config.ACCOUNT_NUMBER, 'Sort code:': config.SORT_CODE };
-  let newPay = pay;
-  for (const { label, cell, row } of paymentRows(pay)) {
-    if (wanted[label]) newPay = replaceFirst(newPay, row, replaceFirst(row, cell, setText(cell, wanted[label])));
-  }
-  if (extraRows.length) {
-    const last = paymentRows(newPay).pop().row;
-    const [labelCell, valueCell] = last.match(CELL);
-    const added = extraRows
-      .map(([label, value]) => replaceFirst(replaceFirst(last, labelCell, setText(labelCell, label)), valueCell, setText(valueCell, value)))
-      .join('');
-    newPay = replaceFirst(newPay, last, last + added);
-  }
-  return replaceFirst(next, pay, newPay);
-}
-
-// LibreOffice's default cell margins wrap the narrow columns; Word's saved copy sets these.
-const tightenTables = (xml) => xml.replace(TABLE, (t) => (t.includes('<w:tblCellMar>') ? t : replaceFirst(t, '</w:tblPr>', `${CELL_MARGINS}</w:tblPr>`)));
-
 function paymentExtras(data, config) {
   const extras = [['Payment reference:', data.number]];
   const days = String(config.PAYMENT_TERMS_DAYS || '').trim();
@@ -167,37 +115,6 @@ function dueISO(data, config) {
   return isoDate(issued);
 }
 
-async function renderDocx(data, config, template = templatePath()) {
-  const { rows, total, totalHours } = buildLines(data.lines);
-  const address = (data.bill_to_address || '').trim();
-  const billTo = data.bill_to + (address ? `\n${address}` : '');
-  const { zip, xml: original } = await readDocument(template);
-  let xml = original;
-  const [tHead, tWork, tTotal] = xml.match(TABLE);
-
-  let head = tHead;
-  for (const [placeholder, value] of [
-    ['[Invoice number]', data.number], ['[Date]', data.date],
-    ['[Client contact, Client company]', billTo], ['[Project name]', data.project],
-  ]) head = fill(head, placeholder, value);
-
-  const workRows = tWork.match(ROW);
-  const lineRows = rows.map(([d, desc, h, r, amt]) => {
-    let row = workRows[1];
-    for (const [placeholder, value] of [['[DD/MM/YYYY]', d], ['[Description of work]', desc], ['[0.0]', h], ['[£0.00]', r], ['[£0.00]', amt]]) {
-      row = fill(row, placeholder, value);
-    }
-    return row;
-  });
-  const work = replaceFirst(tWork, workRows[1], lineRows.join(''));
-  const totals = fill(fill(tTotal, '[0.0]', hoursText(totalHours)), '[£0.00]', money(total));
-
-  for (const [old, next] of [[tHead, head], [tWork, work], [tTotal, totals]]) xml = replaceFirst(xml, old, next);
-  xml = tightenTables(applyConfig(xml, config, paymentExtras(data, config)));
-  zip.file('word/document.xml', xml);
-  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-}
-
 function nextNumber(prefix, year = new Date().getFullYear()) {
   const root = outRoot();
   const pattern = new RegExp(`^${prefix.replace(/[^A-Za-z0-9]/g, '')}-${year}-(\\d+)`);
@@ -211,31 +128,22 @@ function nextNumber(prefix, year = new Date().getFullYear()) {
   return `${prefix}-${year}-${String(max + 1).padStart(3, '0')}`;
 }
 
-function findSoffice() {
-  const candidates = ['/opt/homebrew/bin/soffice', '/usr/local/bin/soffice', '/Applications/LibreOffice.app/Contents/MacOS/soffice'];
-  return candidates.find((c) => fs.existsSync(c)) || 'soffice';
-}
-
-async function generate(data, config, { outDir, pdf = true, template = templatePath() } = {}) {
+// Builds the invoice HTML and has `render` (the app's Electron PDF printer) turn it into the saved PDF.
+async function generate(data, config, { outDir, render } = {}) {
+  setCurrency(config.CURRENCY);
   const client = data.client || data.bill_to.split(',').pop().trim();
   const dir = outDir || path.join(outRoot(), slug(client));
   fs.mkdirSync(dir, { recursive: true });
-  const owner = config.NAME || (await templateDetails(template)).NAME;
-  const base = `${data.number}_${slug(owner) || 'Invoice'}_${slug(client)}-Invoice`;
-  const docx = path.join(dir, `${base}.docx`);
-  fs.writeFileSync(docx, await renderDocx(data, config, template));
-  let pdfPath = null;
-  if (pdf) {
-    const run = spawnSync(findSoffice(), ['--headless', '--convert-to', 'pdf', '--outdir', dir, docx], { timeout: 120000 });
-    if (run.error || run.status !== 0) throw new Error('PDF export needs LibreOffice. The Word file was saved.');
-    pdfPath = docx.replace(/\.docx$/, '.pdf');
-  }
-  return { docx, pdf: pdfPath };
+  const owner = config.NAME || 'Invoice';
+  const pdf = path.join(dir, `${data.number}_${slug(owner) || 'Invoice'}_${slug(client)}-Invoice.pdf`);
+  fs.writeFileSync(pdf, await render(require('./invoice').invoiceHTML(data, config)));
+  return { docx: null, pdf };
 }
 
 const firstName = (billTo) => (billTo.split(',')[0].trim().split(/\s+/)[0]) || 'there';
 
 function buildEmail(data, total, config, sender) {
+  setCurrency(config.CURRENCY);
   const extras = Object.fromEntries(paymentExtras(data, config).map(([l, v]) => [l.replace(/:$/, ''), v]));
   const rows = [['Invoice', data.number], ['Project', data.project], ['Amount due', money(total)]];
   if (extras['Payment due']) rows.push(['Payment due', extras['Payment due'].split(' (')[0]]);
@@ -260,6 +168,6 @@ function buildEmail(data, total, config, sender) {
 }
 
 module.exports = {
-  FIELDS, money, longDate, slug, buildLines, renderDocx, templateDetails, nextNumber, generate, buildEmail,
+  FIELDS, setCurrency, money, longDate, slug, buildLines, templateDetails, nextNumber, generate, buildEmail,
   paymentExtras, outRoot, templatePath, firstName, parseLongDate, dueISO, isoDate,
 };

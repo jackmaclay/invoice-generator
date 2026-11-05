@@ -1,44 +1,50 @@
 # Invoice
 
-Mac app (Electron). Fills a Word invoice template, exports a PDF with LibreOffice, remembers clients and past invoices, and copies the matching client email.
+Mac app (Electron). Builds the invoice in the app, saves it as a PDF, remembers clients and past invoices, and copies the matching client email. Nothing else needs installing.
 
-Needs Node 20+ and LibreOffice (`soffice` in `/opt/homebrew/bin`, `/usr/local/bin` or `/Applications/LibreOffice.app`).
+Needs Node 20+ to build.
 
 ```
 npm install
 npm start          run the app
 npm test           unit tests
 npm run build      sign and package into dist/ (dmg and zip); add --dir for just the .app
+npm run hotfix      copy index.html, app.css and renderer.js into the installed app; quit and reopen to apply (main.js, preload.js and src/ changes, including the invoice layout, need a build)
 npm run icon       rebuild build/icon.icns from build/icon.svg
 npx electron test/shot.js <dir>   drive the app against a fake template and save screenshots
 ```
 
 ## Using it
 
-- New invoice: bill-to, address, project, number, date and work lines on the left, the invoice as it will print on the right. The bill-to field suggests saved clients and fills their address and number prefix.
+- New invoice: bill-to, address, project, number, date and work lines on the left, the invoice on the right. The preview on the right is the invoice itself and updates as you type.
+- The unfinished invoice autosaves locally (the app's own storage, not the repo) and comes back after a relaunch. It clears when you generate.
+- Edit on a past invoice reopens it in the form; saving regenerates its files and keeps its status.
 - Lines have a duplicate button that copies the line with the date one day later.
-- Generate writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.docx` and `.pdf`, then opens the invoice in the sidebar.
+- Save writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.pdf`, then opens the invoice in the sidebar.
 - Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
 - Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
-- Settings: name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), history on or off.
+- Settings: name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal) and accent colour, currency (pound, dollar, euro, yen and more), history on or off, open the log folder, version.
 
-## Template
+## The invoice
 
-By default `~/Documents/Work/Invoices/template.docx` (override with `INVOICE_TEMPLATE`). It is not in this repo because it holds bank details. Placeholders, each in its own text run:
+`src/invoice.js` builds one HTML document from the form and Settings. The window shows that HTML as the live preview, and the saved PDF is the same HTML printed by Electron (`src/pdf.js`, A4), so the two cannot differ. A saved invoice's page shows its PDF. Half-typed lines never break the preview. A line with an amount and no hours or rate is a flat fee. A long invoice runs onto more pages in the PDF; the preview shows it as one tall page.
 
-- Header table: `[Invoice number]`, `[Date]`, `[Client contact, Client company]`, `[Project name]`
-- Work table, second row is the line template: `[DD/MM/YYYY]`, `[Description of work]`, `[0.0]`, `[£0.00]` (rate), `[£0.00]` (amount)
-- Totals table: `[0.0]` (total hours), `[£0.00]` (total due)
-- Payment table with rows labelled `Account name:`, `Account number:`, `Sort code:`
-- The name under the title is the second paragraph of the document.
-
-Saved settings replace the name and bank rows, add address, email, phone and VAT lines under the name, and add `Payment reference` and `Payment due` rows to the payment table. A line with an amount and no hours or rate is a flat fee.
+Word is not used. An old `template.docx` (`~/Documents/Work/Invoices/template.docx`, override with `INVOICE_TEMPLATE`) is only read by Settings, Import from template, to copy the name and bank details.
 
 ## Where data lives
 
 - Profile (`profile.json` in the app's Application Support folder, mode 0600): account number and sort code are encrypted with the system keychain through Electron `safeStorage`. The window only ever receives them masked.
 - History and clients: `<Invoices>/_app-data/history.json` and `clients.json`, mode 0600. No bank details. Set `INVOICE_DATA` to move them.
 - Other overrides, used for testing: `INVOICE_OUT` (invoices folder), `INVOICE_USERDATA` (profile folder), `INVOICE_TEST=1` (opaque window instead of glass).
+
+
+## Styles
+
+Classic: serif, bordered table. Modern: sans, the work-table header filled with the accent colour. Minimal: sans, accent-coloured header text over a thin rule. Style, accent colour and currency are in Settings, and the preview follows them.
+
+## Logging
+
+`<userData>/logs/app.log` (mode 0600, override with `INVOICE_LOG`). It rolls at 512 KB and keeps `app.log.1` and `app.log.2`, so it never grows without limit. Logged: start and quit, settings saves, generates, slow or failed IPC calls, uncaught errors, renderer warnings and crashes. Invoice contents and profile values are never logged. Settings has an Open folder button. Only one window runs at a time; a second launch focuses the first.
 
 ## Signing
 

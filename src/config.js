@@ -4,6 +4,22 @@ const path = require('path');
 
 // Blank values leave the template's own text alone. Sensitive values are masked
 // whenever they are sent to the window and encrypted at rest when the OS allows it.
+const CURRENCIES = [
+  { code: 'GBP', symbol: '£', name: 'Pound sterling' }, { code: 'USD', symbol: '$', name: 'US dollar' },
+  { code: 'EUR', symbol: '€', name: 'Euro' }, { code: 'JPY', symbol: '¥', name: 'Japanese yen', decimals: 0 }, { code: 'AUD', symbol: 'A$', name: 'Australian dollar' },
+  { code: 'CAD', symbol: 'C$', name: 'Canadian dollar' }, { code: 'NZD', symbol: 'NZ$', name: 'New Zealand dollar' },
+  { code: 'CHF', symbol: 'CHF ', name: 'Swiss franc' }, { code: 'SEK', symbol: 'kr ', name: 'Swedish krona' },
+  { code: 'NOK', symbol: 'kr ', name: 'Norwegian krone' }, { code: 'DKK', symbol: 'kr ', name: 'Danish krone' },
+  { code: 'SGD', symbol: 'S$', name: 'Singapore dollar' }, { code: 'INR', symbol: '₹', name: 'Indian rupee' },
+  { code: 'AED', symbol: 'AED ', name: 'UAE dirham' },
+];
+
+const STYLES = ['classic', 'modern', 'minimal'];
+const ACCENTS = [
+  { hex: '2563EB', name: 'Blue' }, { hex: '7C5CFF', name: 'Violet' }, { hex: '059669', name: 'Green' },
+  { hex: 'B45309', name: 'Amber' }, { hex: 'DC2626', name: 'Red' }, { hex: '1F2937', name: 'Charcoal' },
+];
+
 const FIELDS = [
   { key: 'NAME', label: 'Name', sensitive: false },
   { key: 'ADDRESS', label: 'Address', sensitive: false },
@@ -15,7 +31,10 @@ const FIELDS = [
   { key: 'ACCOUNT_NAME', label: 'Account name', sensitive: false },
   { key: 'ACCOUNT_NUMBER', label: 'Account number', sensitive: true },
   { key: 'SORT_CODE', label: 'Sort code', sensitive: true },
-  { key: 'DEFAULT_RATE', label: 'Hourly rate (£)', sensitive: false },
+  { key: 'DEFAULT_RATE', label: 'Hourly rate', sensitive: false },
+  { key: 'CURRENCY', label: 'Currency', sensitive: false, options: CURRENCIES.map((x) => x.code) },
+  { key: 'STYLE', label: 'Invoice style', sensitive: false, options: STYLES },
+  { key: 'ACCENT', label: 'Accent colour', sensitive: false, options: ACCENTS.map((a) => a.hex) },
   { key: 'KEEP_HISTORY', label: 'Keep invoice history', sensitive: false, toggle: true },
   { key: 'APPEARANCE', label: 'Appearance', sensitive: false, options: ['system', 'light', 'dark'] },
 ];
@@ -87,7 +106,10 @@ function validate(values) {
   if (values.DEFAULT_RATE && !/^\d+(\.\d+)?$/.test(values.DEFAULT_RATE)) return 'Default rate must be a number';
   if (values.PAYMENT_TERMS_DAYS && !/^\d+$/.test(values.PAYMENT_TERMS_DAYS)) return 'Payment terms must be a whole number of days';
   if (values.APPEARANCE && !['system', 'light', 'dark'].includes(values.APPEARANCE)) return 'Appearance must be system, light or dark';
+  if (values.CURRENCY && !CURRENCIES.some((x) => x.code === values.CURRENCY)) return 'Unknown currency';
+  if (values.STYLE && !STYLES.includes(values.STYLE)) return 'Unknown invoice style';
+  if (values.ACCENT && !ACCENTS.some((a) => a.hex === values.ACCENT)) return 'Unknown accent colour';
   return null;
 }
 
-module.exports = { FIELDS, MASK, blank, createStore, masked, mergeSaved, validate };
+module.exports = { STYLES, ACCENTS, CURRENCIES, FIELDS, MASK, blank, createStore, masked, mergeSaved, validate };

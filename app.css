@@ -50,7 +50,7 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .fr:first-child { border-top:0; }
 .fr > label { color:var(--ink); }
 .fr input, .fr textarea, .fr select { width:100%; background:transparent; border:0; outline:0; text-align:right; padding:2px 0; }
-.fr textarea { resize:none; height:42px; line-height:1.35; padding-top:2px; }
+.fr textarea { resize:none; field-sizing:content; min-height:1.35em; max-height:40vh; line-height:1.35; padding-top:2px; }
 .fr input::placeholder, .fr textarea::placeholder { color:var(--mute); opacity:.65; }
 .fr:focus-within { background:var(--hover); }
 .fr:first-child:focus-within { border-radius:var(--r-group) var(--r-group) 0 0; } .fr:last-child:focus-within { border-radius:0 0 var(--r-group) var(--r-group); }
@@ -88,22 +88,6 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .info:first-child { border-top:0; } .info span:first-child { color:var(--mute); }
 .stat { display:inline-flex; align-items:center; gap:6px; }
 
-/* the invoice, drawn to match the Word template */
-.paper { background:#fff; color:#111; border-radius:6px; padding:26px 28px 30px; box-shadow:0 0 0 .5px rgba(0,0,0,.18), 0 6px 24px rgba(0,0,0,.18);
-  font:9.5px/1.45 "Times New Roman", Times, serif; user-select:text; aspect-ratio:1 / 1.38; overflow:hidden; }
-.paper h2 { font-size:19px; margin:0; letter-spacing:.01em; }
-.paper .nm { color:#666; font-size:10.5px; margin-bottom:12px; }
-.paper .nm div { line-height:1.35; }
-.paper table { width:100%; border-collapse:collapse; }
-.paper .meta td { padding:1px 0; vertical-align:top; } .paper .meta td:first-child { font-weight:700; width:45%; }
-.paper h3 { font-size:11.5px; margin:15px 0 5px; }
-.paper .work th, .paper .work td { border:.6px solid #111; padding:2px 3px; text-align:left; }
-.paper .work th { background:#eee; text-align:center; } .paper .work td.n { text-align:right; }
-.paper .tt { width:55%; margin:9px 0 0 auto; } .paper .tt td { padding:1px 0; text-align:right; } .paper .tt td:first-child { padding-right:14px; }
-.paper .pay td { padding:1px 0; } .paper .pay td:first-child { font-weight:700; width:45%; }
-.paper .thanks { margin-top:15px; }
-.paper .faint { color:#aaa; }
-
 /* settings anchored to the bottom of the sidebar, like Claude's account row */
 .foot { flex:none; border-top:.5px solid var(--sep); margin:6px -8px 0; padding:8px 8px 0; }
 .me { display:flex; align-items:center; gap:10px; width:100%; padding:6px 9px; border-radius:9px; text-align:left; }
@@ -111,3 +95,14 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .me .av { width:26px; height:26px; border-radius:50%; background:var(--active); display:grid; place-items:center; font-size:12px; font-weight:600; flex:none; }
 .me .who { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .me svg { color:var(--mute); margin-left:auto; }
+
+.swatches { justify-self:end; display:flex; gap:8px; }
+.swatches button { width:18px; height:18px; border-radius:50%; box-shadow:inset 0 0 0 1px rgba(0,0,0,.25); }
+.swatches button.on { outline:2px solid var(--accent-ui, #0a84ff); outline-offset:2px; }
+.fr[hidden] { display:none; }
+#style button { padding-left:11px; padding-right:11px; }
+
+.pvempty { color:var(--mute); text-align:center; padding:60px 0; }
+
+.pvframe { position:relative; width:100%; overflow:hidden; border-radius:6px; background:#fff; box-shadow:0 0 0 .5px rgba(0,0,0,.18), 0 6px 24px rgba(0,0,0,.18); }
+.pvframe iframe { position:absolute; top:0; left:0; width:794px; height:1123px; border:0; transform-origin:0 0; background:#fff; }

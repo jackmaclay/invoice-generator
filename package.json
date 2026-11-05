@@ -8,6 +8,7 @@
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
     "build": "./scripts/build-mac.sh",
+    "hotfix": "./scripts/hotfix.sh",
     "icon": "./scripts/make-icon.sh"
   },
   "license": "MIT",

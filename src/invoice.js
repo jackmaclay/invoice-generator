@@ -1,0 +1,96 @@
+'use strict';
+const gen = require('./generator');
+const { ACCENTS } = require('./config');
+
+// The invoice itself. The window shows this HTML, and the saved PDF is this same HTML printed by Electron,
+// so the preview and the file cannot drift apart.
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const lines = (s) => String(s || '').split('\n').map((l) => l.trim()).filter(Boolean);
+const num = (v) => (String(v ?? '').trim() === '' ? null : Number(v));
+
+// Tolerant of half-typed lines so the live preview never throws.
+function rowsFor(list) {
+  let hours = 0;
+  let total = 0;
+  const rows = list.filter((l) => l.description || l.hours || l.amount).map((l) => {
+    const h = num(l.hours);
+    const r = num(l.rate);
+    const flat = num(l.amount);
+    let amount = null;
+    if (Number.isFinite(h) && Number.isFinite(r)) amount = Math.round(h * r * 100);
+    else if (Number.isFinite(flat)) amount = Math.round(flat * 100);
+    if (Number.isFinite(h)) hours += h;
+    if (amount !== null) total += amount;
+    return {
+      date: l.date || '', description: l.description || '',
+      hours: Number.isFinite(h) ? h.toFixed(1) : '', rate: Number.isFinite(r) ? gen.money(Math.round(r * 100)) : '',
+      amount: amount !== null ? gen.money(amount) : '',
+    };
+  });
+  return { rows, hours, total };
+}
+
+const CSS = (style, accent) => `
+@page { size: A4; margin: 16mm 18mm; }
+* { box-sizing: border-box; }
+html { background: #fff; }
+body { margin: 0; color: #111; font: 10.5pt/1.4 ${style === 'classic' ? '"Times New Roman", Times, serif' : '"Helvetica Neue", Helvetica, Arial, sans-serif'}; }
+.page { width: 210mm; min-height: 297mm; padding: 16mm 18mm; }
+@media print { .page { width: auto; min-height: 0; padding: 0; } }
+h1 { font-size: 22pt; margin: 0 0 2mm; letter-spacing: .01em; ${style === 'classic' ? '' : `color: #${accent};`} }
+h2 { font-size: 11.5pt; margin: 8mm 0 2mm; }
+.nm { color: #555; font-size: 10pt; margin-bottom: 7mm; }
+table { width: 100%; border-collapse: collapse; }
+.meta td { padding: 1px 0; vertical-align: top; } .meta td:first-child { font-weight: 700; width: 38%; }
+.work th, .work td { padding: 2.2mm 2mm; text-align: left; vertical-align: top; }
+.work td.n, .work th.n { text-align: right; white-space: nowrap; }
+.work tr { break-inside: avoid; }
+${style === 'classic' ? `.work th, .work td { border: .6pt solid #111; padding: 1.2mm 2mm; } .work th { background: #eee; text-align: center; }`
+    : style === 'modern' ? `.work th { background: #${accent}; color: #fff; font-weight: 600; } .work td { border-bottom: .6pt solid #d9d9d9; }`
+      : `.work th { color: #${accent}; font-weight: 700; border-bottom: .8pt solid #${accent}; } .work td { border-bottom: .6pt solid #e3e3e3; }`}
+.tt { width: 55%; margin: 4mm 0 0 auto; } .tt td { padding: 1px 0; text-align: right; } .tt td:first-child { padding-right: 6mm; }
+.tt .due td { font-weight: 700; font-size: 11.5pt; ${style === 'classic' ? '' : `color: #${accent};`} }
+.pay td { padding: 1px 0; vertical-align: top; } .pay td:first-child { font-weight: 700; width: 38%; }
+.thanks { margin-top: 9mm; }
+.faint { color: #aaa; }
+`;
+
+function invoiceHTML(data, config = {}) {
+  gen.setCurrency(config.CURRENCY);
+  const style = ['modern', 'minimal'].includes(config.STYLE) ? config.STYLE : 'classic';
+  const accent = (ACCENTS.find((a) => a.hex === config.ACCENT) || ACCENTS[0]).hex;
+  const { rows, hours, total } = rowsFor(data.lines || []);
+
+  const contact = [
+    config.ADDRESS,
+    [config.EMAIL, config.PHONE].filter(Boolean).join(' · '),
+    config.VAT_NUMBER ? `VAT number: ${config.VAT_NUMBER}` : config.VAT_NOTE,
+  ].flatMap(lines);
+  const billTo = [data.bill_to, ...lines(data.bill_to_address)].filter(Boolean);
+  const extras = gen.paymentExtras({ number: data.number || '', date: data.date || '' }, config);
+  const reference = data.number ? extras : extras.filter(([l]) => l !== 'Payment reference:');
+  const pay = [['Account name:', config.ACCOUNT_NAME], ['Account number:', config.ACCOUNT_NUMBER], ['Sort code:', config.SORT_CODE], ...reference]
+    .filter(([, v]) => v);
+  const first = String(config.NAME || '').split(' ')[0];
+  const body = rows.length ? rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.description)}</td><td class="n">${esc(r.hours)}</td><td class="n">${esc(r.rate)}</td><td class="n">${esc(r.amount)}</td></tr>`).join('')
+    : `<tr><td class="faint">DD/MM/YYYY</td><td class="faint">Description of work</td><td class="faint n">0.0</td><td class="faint n">${esc(gen.money(0))}</td><td class="faint n">${esc(gen.money(0))}</td></tr>`;
+
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || 'Invoice')}</title><style>${CSS(style, accent)}</style></head><body><div class="page">
+<h1>INVOICE</h1>
+<div class="nm"><div>${esc(config.NAME) || '&nbsp;'}</div>${contact.map((c) => `<div>${esc(c)}</div>`).join('')}</div>
+<table class="meta">
+<tr><td>Invoice number:</td><td>${data.number ? esc(data.number) : '<span class="faint">[Invoice number]</span>'}</td></tr>
+<tr><td>Invoice date:</td><td>${esc(data.date)}</td></tr>
+<tr><td>Bill to:</td><td>${billTo.length ? billTo.map(esc).join('<br>') : '<span class="faint">[Client contact, Client company]</span>'}</td></tr>
+<tr><td>Project:</td><td>${data.project ? esc(data.project) : '<span class="faint">[Project name]</span>'}</td></tr>
+</table>
+<h2>Work performed</h2>
+<table class="work"><thead><tr><th>Date</th><th>Description</th><th class="n">Hours</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${body}</tbody></table>
+<table class="tt"><tr><td>Total hours</td><td>${hours.toFixed(1)}</td></tr><tr class="due"><td>Total due</td><td>${esc(gen.money(total))}</td></tr></table>
+<h2>Payment details</h2>
+<table class="pay">${pay.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table>
+<div class="thanks">Thanks,<br>${esc(first)}</div>
+</div></body></html>`;
+}
+
+module.exports = { invoiceHTML };

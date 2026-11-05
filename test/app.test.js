@@ -52,23 +52,6 @@ test('template details read the name and bank details', async () => {
   assert.deepEqual(details, { NAME: 'Test Person', ACCOUNT_NAME: 'Test Account', ACCOUNT_NUMBER: '12345678', SORT_CODE: '11-22-33' });
 });
 
-test('docx: fills every placeholder, escapes XML, adds contact lines, bank details, reference and due date', async () => {
-  const dir = tmp();
-  const template = await buildTemplate(path.join(dir, 't.docx'));
-  process.env.INVOICE_OUT = dir;
-  const { docx } = await gen.generate(data(), profile(), { outDir: dir, pdf: false, template });
-  const xml = await documentXml(docx);
-  const text = textOf(xml);
-  for (const placeholder of ['[Invoice number]', '[Date]', '[Project name]', '[0.0]', '[£0.00]', '[DD/MM/YYYY]']) assert.ok(!xml.includes(placeholder), placeholder);
-  for (const expected of ['AL-2026-001', 'Jane Smith, Acme &amp; Co', 'Site &lt;v2&gt;', '£99.50', '£259.50', '8.0', '1 Test Street, Testville',
-    'test@example.com', 'VAT not applicable', '99887766', '44-55-66', 'Payment reference:', 'Payment due:', '19 November 2026 (14 days)']) {
-    assert.ok(text.includes(expected), `missing ${expected}`);
-  }
-  assert.ok(!text.includes('12345678'), 'template bank number should be replaced');
-  assert.ok(xml.includes('<w:tblCellMar>'), 'cell margins set');
-  assert.match(path.basename(docx), /^AL-2026-001_Test-Person_Acme-Co-Invoice\.docx$/);
-});
-
 test('invoice numbers continue from files already in the folder', () => {
   const dir = tmp();
   process.env.INVOICE_OUT = dir;
@@ -134,4 +117,71 @@ test('history and clients persist, replace on regenerate, and survive a corrupt 
 
   fs.writeFileSync(path.join(dir, 'history.json'), '{not json');
   assert.deepEqual(createHistory(dir).list(), []);
+});
+
+test('log rolls over at the size cap and keeps a fixed number of files', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { createLogger } = require('../src/log');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-log-'));
+  const log = createLogger(dir, { maxBytes: 300, keep: 3 });
+  for (let i = 0; i < 60; i++) log.info(`line ${i} ${'x'.repeat(30)}`);
+  const files = fs.readdirSync(dir).sort();
+  assert.deepEqual(files, ['app.log', 'app.log.1', 'app.log.2']);
+  assert.ok(fs.statSync(path.join(dir, 'app.log')).size < 600);
+  assert.equal(fs.statSync(path.join(dir, 'app.log')).mode & 0o777, 0o600);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('currency setting changes the symbol and is validated', () => {
+  const gen = require('../src/generator');
+  const cfg = require('../src/config');
+  gen.setCurrency('USD');
+  assert.equal(gen.money(123456), '$1,234.56');
+  gen.setCurrency('EUR');
+  assert.equal(gen.money(5000), '€50.00');
+  gen.setCurrency('nope');
+  assert.equal(gen.money(5000), '£50.00');
+  assert.match(cfg.validate({ CURRENCY: 'XYZ' }), /currency/i);
+  assert.equal(cfg.validate({ CURRENCY: 'GBP' }), null);
+});
+
+test('yen shows no decimals', () => {
+  gen.setCurrency('JPY');
+  assert.equal(gen.money(1234500), '¥12,345');
+  gen.setCurrency('GBP');
+});
+
+
+test('invoice html: contact, bank details, due date, escaping, half-typed lines', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  const html = invoiceHTML({ ...data(), project: 'A <b> & Co', lines: [{ date: '05/11/2026', description: 'Work', hours: '2', rate: '20' }, { date: '06/11/2026', description: 'half', hours: '3' }] },
+    { ...profile(), PAYMENT_TERMS_DAYS: '14', ADDRESS: '1 High Street', VAT_NOTE: 'VAT not applicable' });
+  assert.match(html, /A &lt;b&gt; &amp; Co/);
+  assert.ok(html.includes('1 High Street') && html.includes('VAT not applicable'));
+  assert.ok(html.includes('Payment due:') && html.includes('Payment reference:'));
+  assert.ok(html.includes('£40.00'));
+  assert.doesNotThrow(() => invoiceHTML({}, {}));
+});
+
+test('invoice styles change the look and classic stays plain', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  const classic = invoiceHTML(data(), { ...profile(), STYLE: 'classic', ACCENT: '7C5CFF' });
+  const modern = invoiceHTML(data(), { ...profile(), STYLE: 'modern', ACCENT: '7C5CFF' });
+  const minimal = invoiceHTML(data(), { ...profile(), STYLE: 'minimal', ACCENT: '059669' });
+  assert.ok(!classic.includes('7C5CFF'));
+  assert.ok(modern.includes('background: #7C5CFF'));
+  assert.ok(minimal.includes('#059669') && !minimal.includes('background: #059669'));
+});
+
+test('generate saves only the PDF the renderer produces, named from number, owner and client', async () => {
+  const dir = tmp();
+  const seen = [];
+  const { docx, pdf } = await gen.generate(data(), profile(), { outDir: dir, render: async (html) => { seen.push(html); return Buffer.from('%PDF-fake'); } });
+  assert.equal(docx, null);
+  assert.match(path.basename(pdf), /^AL-2026-001_Test-Person_Acme-Co-Invoice\.pdf$/);
+  assert.equal(fs.readFileSync(pdf, 'utf8'), '%PDF-fake');
+  assert.deepEqual(fs.readdirSync(dir), [path.basename(pdf)]);
+  assert.ok(seen[0].includes('INVOICE'));
 });
