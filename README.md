@@ -24,7 +24,7 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 - Save writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.pdf`, then opens the invoice in the sidebar.
 - Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
 - Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
-- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal) and accent colour, currency (pound, dollar, euro, yen and more), history on or off, open the log folder, version.
+- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal, bold, compact), accent colour, text size (small, medium, large), a closing line (up to 80 characters, replaces "Thanks,"), currency (pound, dollar, euro, yen and more), history on or off, open the log folder, version.
 
 ## The invoice
 
@@ -40,7 +40,7 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 
 ## Styles
 
-Classic: serif, bordered table. Modern: sans, the work-table header filled with the accent colour. Minimal: sans, accent-coloured header text over a thin rule. Style, accent colour and currency are in Settings, and the preview follows them.
+Classic: serif, bordered table. Modern: sans, the work-table header filled with the accent colour. Minimal: sans, accent-coloured header text over a thin rule. Bold: a filled accent band behind the title, accent table header and shaded alternate rows. Compact: tight sans layout in black and grey for long invoices; it ignores the accent colour. Style, accent colour, text size, closing line and currency are in Settings, and the preview follows them.
 
 ## Updates
 

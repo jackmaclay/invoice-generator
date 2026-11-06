@@ -1,6 +1,6 @@
 'use strict';
 const gen = require('./generator');
-const { ACCENTS, FONTS } = require('./config');
+const { ACCENTS, FONTS, STYLES, TEXT_SIZES, PLAIN_STYLES } = require('./config');
 
 // The invoice itself. The window shows this HTML, and the saved PDF is this same HTML printed by Electron,
 // so the preview and the file cannot drift apart.
@@ -38,16 +38,18 @@ const fontStack = (style, font) => {
   return style === 'classic' ? '"Times New Roman", Times, serif' : '"Helvetica Neue", Helvetica, Arial, sans-serif';
 };
 
-const CSS = (style, accent, font) => `
+const BODY_PT = { small: 9.5, medium: 10.5, large: 11.5 };
+
+const CSS = (style, accent, font, size) => `
 @page { size: A4; margin: 16mm 18mm; }
 * { box-sizing: border-box; }
 html { background: #fff; }
-body { margin: 0; color: #111; font: 10.5pt/1.4 ${fontStack(style, font)}; }
+body { margin: 0; color: #111; font: ${BODY_PT[size]}pt/${style === 'compact' ? 1.3 : 1.4} ${fontStack(style, font)}; }
 .page { width: 210mm; min-height: 297mm; padding: 16mm 18mm; }
 @media print { .page { width: auto; min-height: 0; padding: 0; } }
-h1 { font-size: 22pt; margin: 0 0 2mm; letter-spacing: .01em; ${style === 'classic' ? '' : `color: #${accent};`} }
-h2 { font-size: 11.5pt; margin: 8mm 0 2mm; }
-.nm { color: #555; font-size: 10pt; margin-bottom: 7mm; }
+h1 { font-size: 22pt; margin: 0 0 2mm; letter-spacing: .01em; ${PLAIN_STYLES.includes(style) ? '' : `color: #${accent};`} }
+h2 { font-size: 11.5pt; margin: ${style === 'compact' ? '5mm 0 1.5mm' : '8mm 0 2mm'}; }
+.nm { color: #555; font-size: 10pt; margin-bottom: ${style === 'compact' ? '4mm' : '7mm'}; }
 table { width: 100%; border-collapse: collapse; }
 .meta td { padding: 1px 0; vertical-align: top; } .meta td:first-child { font-weight: 700; width: 38%; }
 .work th, .work td { padding: 2.2mm 2mm; text-align: left; vertical-align: top; }
@@ -55,9 +57,12 @@ table { width: 100%; border-collapse: collapse; }
 .work tr { break-inside: avoid; }
 ${style === 'classic' ? `.work th, .work td { border: .6pt solid #111; padding: 1.2mm 2mm; } .work th { background: #eee; text-align: center; }`
     : style === 'modern' ? `.work th { background: #${accent}; color: #fff; font-weight: 600; } .work td { border-bottom: .6pt solid #d9d9d9; }`
-      : `.work th { color: #${accent}; font-weight: 700; border-bottom: .8pt solid #${accent}; } .work td { border-bottom: .6pt solid #e3e3e3; }`}
+      : style === 'bold' ? `.head { background: #${accent}; border-radius: 2mm; padding: 5mm 6mm 3.5mm; margin-bottom: 6mm; } .head h1 { color: #fff; margin: 0; font-size: 26pt; }
+.work th { background: #${accent}; color: #fff; font-weight: 700; } .work td { border-bottom: .6pt solid #d9d9d9; } .work tbody tr:nth-child(even) td { background: #f5f5f5; }`
+        : style === 'compact' ? `.work th, .work td { padding: 1mm 1.5mm; } .work th { border-bottom: .8pt solid #111; font-weight: 700; } .work td { border-bottom: .4pt solid #ccc; } h1 { font-size: 17pt; } .tt { margin-top: 2mm; } .thanks { margin-top: 5mm; }`
+          : `.work th { color: #${accent}; font-weight: 700; border-bottom: .8pt solid #${accent}; } .work td { border-bottom: .6pt solid #e3e3e3; }`}
 .tt { width: 55%; margin: 4mm 0 0 auto; } .tt td { padding: 1px 0; text-align: right; } .tt td:first-child { padding-right: 6mm; }
-.tt .due td { font-weight: 700; font-size: 11.5pt; ${style === 'classic' ? '' : `color: #${accent};`} }
+.tt .due td { font-weight: 700; font-size: 11.5pt; ${PLAIN_STYLES.includes(style) ? '' : `color: #${accent};`} }
 .pay td { padding: 1px 0; vertical-align: top; } .pay td:first-child { font-weight: 700; width: 38%; }
 .thanks { margin-top: 9mm; }
 .faint { color: #aaa; }
@@ -73,7 +78,8 @@ function invoiceHTML(data, config = {}) {
   gen.setCurrency(config.CURRENCY);
   const kind = gen.KINDS.includes(data.kind) ? data.kind : 'invoice';
   const L = LABELS[kind];
-  const style = ['modern', 'minimal'].includes(config.STYLE) ? config.STYLE : 'classic';
+  const style = STYLES.includes(config.STYLE) ? config.STYLE : 'classic';
+  const size = TEXT_SIZES.includes(config.TEXT_SIZE) ? config.TEXT_SIZE : 'medium';
   const accent = (ACCENTS.find((a) => a.hex === config.ACCENT) || ACCENTS[0]).hex;
   const { rows, hours, total } = rowsFor(data.lines || []);
 
@@ -91,8 +97,8 @@ function invoiceHTML(data, config = {}) {
   const body = rows.length ? rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.description)}</td><td class="n">${esc(r.hours)}</td><td class="n">${esc(r.rate)}</td><td class="n">${esc(r.amount)}</td></tr>`).join('')
     : `<tr><td class="faint">DD/MM/YYYY</td><td class="faint">Description of work</td><td class="faint n">0.0</td><td class="faint n">${esc(gen.money(0))}</td><td class="faint n">${esc(gen.money(0))}</td></tr>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || L.title)}</title><style>${CSS(style, accent, config.FONT)}</style></head><body><div class="page">
-<h1>${L.title}</h1>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || L.title)}</title><style>${CSS(style, accent, config.FONT, size)}</style></head><body><div class="page">
+<div class="head"><h1>${L.title}</h1></div>
 <div class="nm"><div>${esc(config.NAME) || '&nbsp;'}</div>${contact.map((c) => `<div>${esc(c)}</div>`).join('')}</div>
 <table class="meta">
 <tr><td>${L.number}</td><td>${data.number ? esc(data.number) : `<span class="faint">${L.blank}</span>`}</td></tr>
@@ -107,7 +113,7 @@ function invoiceHTML(data, config = {}) {
 <table class="tt"><tr><td>Total hours</td><td>${hours.toFixed(1)}</td></tr><tr class="due"><td>${L.total}</td><td>${esc(gen.money(total))}</td></tr></table>
 ${kind === 'invoice' ? `<h2>Payment details</h2>
 <table class="pay">${pay.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table>` : ''}
-<div class="thanks">Thanks,<br>${esc(first)}</div>
+<div class="thanks">${esc(String(config.CLOSING_NOTE || '').trim() || 'Thanks,')}<br>${esc(first)}</div>
 </div></body></html>`;
 }
 

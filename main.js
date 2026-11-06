@@ -134,6 +134,8 @@ function registerHandlers() {
       accents: cfg.ACCENTS,
       fonts: cfg.FONTS,
       styles: cfg.STYLES,
+      plainStyles: cfg.PLAIN_STYLES,
+      textSizes: cfg.TEXT_SIZES,
       version: app.getVersion(),
     };
   }));

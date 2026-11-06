@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
   // The profile loads in the background; wait until the window has it.
   for (let i = 0; i < 60; i++) { await sleep(500); if (await win.webContents.executeJavaScript('!!(window.S && S.fields)').catch(() => false)) break; }
   const run = (code) => win.webContents.executeJavaScript(code);
-  const shot = async (name) => { await sleep(500); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
+  const shot = async (name) => { await sleep(500); await win.webContents.capturePage(); await sleep(150); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
   const log = [];
 
   fs.writeFileSync(path.join(out, 'early-log.txt'), rlog.join('\n'));
@@ -56,6 +56,17 @@ app.whenReady().then(async () => {
 
   await run(`document.getElementById('nav-settings').click()`);
   await shot('5-settings');
+  for (const style of ['modern', 'minimal', 'bold', 'compact']) {
+    await run(`(() => { const el = document.getElementById('style'); el.value = '${style}'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(900);
+    await shot(`5s-style-${style}`);
+  }
+  await run(`(() => { const el = document.getElementById('size'); el.value = 'large'; el.dispatchEvent(new Event('change', { bubbles: true })); const c = document.querySelector('[data-key=CLOSING_NOTE]'); c.value = 'Many thanks,'; c.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(900);
+  log.push('large applied: ' + await run(`(() => { const h = document.querySelector('iframe').srcdoc; return [h.includes('11.5pt'), h.includes('Many thanks,'), document.getElementById('size').value].join(' '); })()`));
+  await shot('5t-compact-large-closing');
+  await run(`(() => { const el = document.getElementById('style'); el.value = 'classic'; el.dispatchEvent(new Event('change', { bubbles: true })); const z = document.getElementById('size'); z.value = 'medium'; z.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await sleep(900);
 
   nativeTheme.themeSource = 'light';
   await sleep(600);

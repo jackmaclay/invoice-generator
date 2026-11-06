@@ -27,7 +27,6 @@ Jack asked whether this is QuickBooks. It is not: it is an invoice maker with hi
 - Reorder lines: drag and drop work lines.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
 - Form fields: turn optional form fields on or off and save as the default.
-- Templates: more customisable layouts than the three styles plus accent colour.
 - Translations: interface in other languages.
 - Windows and Linux builds (Mac only now).
 
