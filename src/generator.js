@@ -35,6 +35,11 @@ function parseLongDate(text) {
 }
 
 const present = (v) => v !== undefined && v !== null && String(v).trim() !== '';
+// A client can carry its own payment terms; the profile's terms are the fallback.
+const termsOf = (data, config) => (present(data.terms) ? String(data.terms) : String(config.PAYMENT_TERMS_DAYS || '')).trim();
+const QUOTE_VALID_DAYS = 30;
+const KINDS = ['invoice', 'quote', 'credit'];
+const kindWord = (kind) => ({ quote: 'Quote', credit: 'Credit note' }[kind] || 'Invoice');
 
 function buildLines(lines) {
   const rows = [];
@@ -58,7 +63,7 @@ function buildLines(lines) {
 
 function paymentExtras(data, config) {
   const extras = [['Payment reference:', data.number]];
-  const days = String(config.PAYMENT_TERMS_DAYS || '').trim();
+  const days = termsOf(data, config);
   const issued = parseLongDate(data.date);
   if (days && issued) {
     const due = new Date(issued);
@@ -72,14 +77,15 @@ const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2
 
 // Due date as YYYY-MM-DD, or '' when no payment terms are set.
 function dueISO(data, config) {
-  const days = String(config.PAYMENT_TERMS_DAYS || '').trim();
+  const days = termsOf(data, config);
   const issued = parseLongDate(data.date);
   if (!days || !issued) return '';
   issued.setDate(issued.getDate() + Number(days));
   return isoDate(issued);
 }
 
-function nextNumber(prefix, year = new Date().getFullYear()) {
+// `taken` is numbers that exist without a file yet (drafts), so they are not handed out twice.
+function nextNumber(prefix, year = new Date().getFullYear(), taken = []) {
   const root = outRoot();
   const pattern = new RegExp(`^${prefix.replace(/[^A-Za-z0-9]/g, '')}-${year}-(\\d+)`);
   let max = 0;
@@ -88,6 +94,10 @@ function nextNumber(prefix, year = new Date().getFullYear()) {
       const m = pattern.exec(path.basename(String(name)));
       if (m) max = Math.max(max, Number(m[1]));
     }
+  }
+  for (const n of taken) {
+    const m = pattern.exec(String(n));
+    if (m) max = Math.max(max, Number(m[1]));
   }
   return `${prefix}-${year}-${String(max + 1).padStart(3, '0')}`;
 }
@@ -99,39 +109,95 @@ async function generate(data, config, { outDir, render } = {}) {
   const dir = outDir || path.join(outRoot(), slug(client));
   fs.mkdirSync(dir, { recursive: true });
   const owner = config.NAME || 'Invoice';
-  const pdf = path.join(dir, `${data.number}_${slug(owner) || 'Invoice'}_${slug(client)}-Invoice.pdf`);
+  const pdf = path.join(dir, `${data.number}_${slug(owner) || 'Invoice'}_${slug(client)}-${slug(kindWord(data.kind))}.pdf`);
   fs.writeFileSync(pdf, await render(require('./invoice').invoiceHTML(data, config)));
   return { docx: null, pdf };
 }
 
 const firstName = (billTo) => (billTo.split(',')[0].trim().split(/\s+/)[0]) || 'there';
 
-function buildEmail(data, total, config, sender) {
-  setCurrency(config.CURRENCY);
-  const extras = Object.fromEntries(paymentExtras(data, config).map(([l, v]) => [l.replace(/:$/, ''), v]));
-  const rows = [['Invoice', data.number], ['Project', data.project], ['Amount due', money(total)]];
-  if (extras['Payment due']) rows.push(['Payment due', extras['Payment due'].split(' (')[0]]);
-  rows.push(['Payment reference', data.number]);
+// Valid-until date for a quote, as a long date.
+function validUntil(data) {
+  const issued = parseLongDate(data.date);
+  if (!issued) return '';
+  issued.setDate(issued.getDate() + QUOTE_VALID_DAYS);
+  return longDate(issued);
+}
 
-  const greeting = `Hi ${firstName(data.bill_to)},`;
-  const intro = `Please find invoice ${data.number} for ${data.project} attached.`;
-  const close = 'Bank details are on the invoice. Please use the invoice number as the payment reference.';
+function emailCard({ badge, greeting, intro, rows, close, sender }) {
   const cell = 'padding:14px 18px;border-bottom:1px solid #E8E6F0;';
   const table = rows.map(([k, v]) => `<tr><td style="${cell}color:#6F6B80;font-size:13px;">${escapeXml(k)}</td>`
     + `<td style="${cell}text-align:right;font-weight:600;">${escapeXml(v)}</td></tr>`).join('');
   const html = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px;">'
     + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;border-radius:16px;border:1px solid #E8E6F0;border-top:4px solid #7C5CFF;">'
     + `<tr><td style="padding:28px 32px 8px;" valign="middle"><span style="font-size:18px;font-weight:800;letter-spacing:-0.02em;color:#7C5CFF;">${escapeXml(sender)}</span></td>`
-    + '<td style="padding:28px 32px 8px;" valign="middle" align="right"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#7C5CFF1A;color:#7C5CFF;font-size:12px;font-weight:600;letter-spacing:0.02em;">INVOICE</span></td></tr>'
+    + `<td style="padding:28px 32px 8px;" valign="middle" align="right"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#7C5CFF1A;color:#7C5CFF;font-size:12px;font-weight:600;letter-spacing:0.02em;">${escapeXml(badge)}</span></td></tr>`
     + '<tr><td colspan="2" style="padding:16px 32px 32px;font-size:15px;line-height:1.6;">'
     + `<p style="margin-top:0;">${escapeXml(greeting)}</p><p>${escapeXml(intro)}</p>`
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0;border:1px solid #E8E6F0;border-radius:12px;">${table}</table>`
     + `<p>${escapeXml(close)}</p><p style="margin-bottom:0;">Thanks,<br>${escapeXml(sender)}</p></td></tr></table></td></tr></table>`;
   const text = [greeting, '', intro, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', close, '', 'Thanks,', sender].join('\n');
-  return { subject: `Invoice ${data.number} - ${data.project}`, html, text };
+  return { html, text };
+}
+
+function buildEmail(data, total, config, sender) {
+  setCurrency(config.CURRENCY);
+  const kind = KINDS.includes(data.kind) ? data.kind : 'invoice';
+  const greeting = `Hi ${firstName(data.bill_to)},`;
+  let card;
+  if (kind === 'quote') {
+    card = {
+      badge: 'QUOTE', intro: `Please find quote ${data.number} for ${data.project} attached.`,
+      rows: [['Quote', data.number], ['Project', data.project], ['Total', money(total)], ['Valid until', validUntil(data)]],
+      close: 'Let me know if you would like to go ahead and I will turn it into an invoice.',
+    };
+  } else if (kind === 'credit') {
+    const rows = [['Credit note', data.number]];
+    if (present(data.credit_for)) rows.push(['For invoice', data.credit_for]);
+    rows.push(['Project', data.project], ['Credit', money(Math.abs(total))]);
+    card = {
+      badge: 'CREDIT NOTE', intro: `Please find credit note ${data.number} for ${data.project} attached.`, rows,
+      close: 'This reduces the amount you owe me.',
+    };
+  } else {
+    const extras = Object.fromEntries(paymentExtras(data, config).map(([l, v]) => [l.replace(/:$/, ''), v]));
+    const rows = [['Invoice', data.number], ['Project', data.project], ['Amount due', money(total)]];
+    if (extras['Payment due']) rows.push(['Payment due', extras['Payment due'].split(' (')[0]]);
+    rows.push(['Payment reference', data.number]);
+    card = {
+      badge: 'INVOICE', intro: `Please find invoice ${data.number} for ${data.project} attached.`, rows,
+      close: 'Bank details are on the invoice. Please use the invoice number as the payment reference.',
+    };
+  }
+  const { html, text } = emailCard({ ...card, greeting, sender });
+  return { subject: `${kindWord(kind)} ${data.number} - ${data.project}`, html, text };
+}
+
+// Overdue chasing. Level 1 is friendly, 2 asks for a date, 3 is the final reminder.
+const REMINDER_DAYS = [1, 8, 22];
+function buildReminder(data, balance, config, sender, { level = 1, dueISO: due = '', daysOverdue = 0 } = {}) {
+  setCurrency(config.CURRENCY);
+  const lvl = Math.min(3, Math.max(1, level));
+  const dueText = due ? longDate(new Date(`${due}T12:00:00`)) : '';
+  const was = dueText ? ` was due on ${dueText}` : ' is now overdue';
+  const lead = [
+    `Just a quick reminder that invoice ${data.number} for ${data.project}${was}. If you have already paid, please ignore this and thank you.`,
+    `I am following up on invoice ${data.number} for ${data.project}, which${was} and is still unpaid. Could you let me know when I can expect payment?`,
+    `This is a final reminder about invoice ${data.number} for ${data.project}. It${dueText ? ` was due on ${dueText} and` : ''} is now ${daysOverdue || 'several'} days overdue. Please arrange payment this week, or tell me if there is a problem.`,
+  ][lvl - 1];
+  const rows = [['Invoice', data.number], ['Project', data.project], ['Amount outstanding', money(balance)]];
+  if (dueText) rows.push(['Was due', dueText]);
+  rows.push(['Payment reference', data.number]);
+  const subject = [`Reminder: invoice ${data.number}`, `Overdue: invoice ${data.number}`, `Final reminder: invoice ${data.number}`][lvl - 1];
+  const { html, text } = emailCard({
+    badge: lvl === 3 ? 'FINAL REMINDER' : 'REMINDER', greeting: `Hi ${firstName(data.bill_to)},`, intro: lead, rows,
+    close: 'Bank details are on the invoice. Please use the invoice number as the payment reference.', sender,
+  });
+  return { subject, html, text };
 }
 
 module.exports = {
   FIELDS, setCurrency, money, longDate, slug, buildLines, nextNumber, generate, buildEmail,
-  paymentExtras, outRoot, firstName, parseLongDate, dueISO, isoDate,
+  paymentExtras, outRoot, firstName, parseLongDate, dueISO, isoDate, buildReminder, REMINDER_DAYS, validUntil, termsOf,
+  KINDS, kindWord, QUOTE_VALID_DAYS,
 };

@@ -63,8 +63,16 @@ ${style === 'classic' ? `.work th, .work td { border: .6pt solid #111; padding: 
 .faint { color: #aaa; }
 `;
 
+const LABELS = {
+  invoice: { title: 'INVOICE', number: 'Invoice number:', date: 'Invoice date:', total: 'Total due', blank: '[Invoice number]' },
+  quote: { title: 'QUOTE', number: 'Quote number:', date: 'Quote date:', total: 'Total', blank: '[Quote number]' },
+  credit: { title: 'CREDIT NOTE', number: 'Credit note number:', date: 'Credit note date:', total: 'Total credit', blank: '[Credit note number]' },
+};
+
 function invoiceHTML(data, config = {}) {
   gen.setCurrency(config.CURRENCY);
+  const kind = gen.KINDS.includes(data.kind) ? data.kind : 'invoice';
+  const L = LABELS[kind];
   const style = ['modern', 'minimal'].includes(config.STYLE) ? config.STYLE : 'classic';
   const accent = (ACCENTS.find((a) => a.hex === config.ACCENT) || ACCENTS[0]).hex;
   const { rows, hours, total } = rowsFor(data.lines || []);
@@ -75,7 +83,7 @@ function invoiceHTML(data, config = {}) {
     config.VAT_NUMBER ? `VAT number: ${config.VAT_NUMBER}` : config.VAT_NOTE,
   ].flatMap(lines);
   const billTo = [data.bill_to, ...lines(data.bill_to_address)].filter(Boolean);
-  const extras = gen.paymentExtras({ number: data.number || '', date: data.date || '' }, config);
+  const extras = gen.paymentExtras({ number: data.number || '', date: data.date || '', terms: data.terms }, config);
   const reference = data.number ? extras : extras.filter(([l]) => l !== 'Payment reference:');
   const pay = [['Account name:', config.ACCOUNT_NAME], ['Account number:', config.ACCOUNT_NUMBER], ['Sort code:', config.SORT_CODE], ...reference]
     .filter(([, v]) => v);
@@ -83,20 +91,22 @@ function invoiceHTML(data, config = {}) {
   const body = rows.length ? rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.description)}</td><td class="n">${esc(r.hours)}</td><td class="n">${esc(r.rate)}</td><td class="n">${esc(r.amount)}</td></tr>`).join('')
     : `<tr><td class="faint">DD/MM/YYYY</td><td class="faint">Description of work</td><td class="faint n">0.0</td><td class="faint n">${esc(gen.money(0))}</td><td class="faint n">${esc(gen.money(0))}</td></tr>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || 'Invoice')}</title><style>${CSS(style, accent, config.FONT)}</style></head><body><div class="page">
-<h1>INVOICE</h1>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || L.title)}</title><style>${CSS(style, accent, config.FONT)}</style></head><body><div class="page">
+<h1>${L.title}</h1>
 <div class="nm"><div>${esc(config.NAME) || '&nbsp;'}</div>${contact.map((c) => `<div>${esc(c)}</div>`).join('')}</div>
 <table class="meta">
-<tr><td>Invoice number:</td><td>${data.number ? esc(data.number) : '<span class="faint">[Invoice number]</span>'}</td></tr>
-<tr><td>Invoice date:</td><td>${esc(data.date)}</td></tr>
+<tr><td>${L.number}</td><td>${data.number ? esc(data.number) : `<span class="faint">${L.blank}</span>`}</td></tr>
+<tr><td>${L.date}</td><td>${esc(data.date)}</td></tr>${kind === 'quote' && gen.validUntil(data) ? `
+<tr><td>Valid until:</td><td>${esc(gen.validUntil(data))}</td></tr>` : ''}${kind === 'credit' && data.credit_for ? `
+<tr><td>Credit for invoice:</td><td>${esc(data.credit_for)}</td></tr>` : ''}
 <tr><td>Bill to:</td><td>${billTo.length ? billTo.map(esc).join('<br>') : '<span class="faint">[Client contact, Client company]</span>'}</td></tr>
 <tr><td>Project:</td><td>${data.project ? esc(data.project) : '<span class="faint">[Project name]</span>'}</td></tr>
 </table>
 <h2>Work performed</h2>
 <table class="work"><thead><tr><th>Date</th><th>Description</th><th class="n">Hours</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${body}</tbody></table>
-<table class="tt"><tr><td>Total hours</td><td>${hours.toFixed(1)}</td></tr><tr class="due"><td>Total due</td><td>${esc(gen.money(total))}</td></tr></table>
-<h2>Payment details</h2>
-<table class="pay">${pay.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table>
+<table class="tt"><tr><td>Total hours</td><td>${hours.toFixed(1)}</td></tr><tr class="due"><td>${L.total}</td><td>${esc(gen.money(total))}</td></tr></table>
+${kind === 'invoice' ? `<h2>Payment details</h2>
+<table class="pay">${pay.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table>` : ''}
 <div class="thanks">Thanks,<br>${esc(first)}</div>
 </div></body></html>`;
 }

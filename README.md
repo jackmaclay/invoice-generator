@@ -52,4 +52,11 @@ The packaged app watches its own files. When a newer build lands in the same pla
 
 ## Signing
 
-`npm run build` uses `scripts/build-mac.sh`, which reads the signing certificate from the login keychain. It prefers Developer ID Application and falls back to Apple Development, which only runs on the Mac that built it. Notarising needs a Developer ID certificate plus `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`. No names or IDs are stored in the repo.
+`npm run build` runs `scripts/build-mac.sh`, which reads the signing certificate from the login keychain: Developer ID Application if present, otherwise Apple Development (this Mac only). The hardened runtime is on, which notarisation requires. No names or IDs are stored in the repo.
+
+To make a build anyone can open:
+
+1. Xcode, Settings, Accounts, your team, Manage Certificates, +, Developer ID Application. Check with `security find-identity -v -p codesigning`.
+2. Get the Apple ID email, the Team ID (developer.apple.com/account, Membership details) and an app-specific password (account.apple.com, Sign-In and Security).
+3. In a terminal: `export APPLE_ID=...`, `export APPLE_TEAM_ID=...`, `export APPLE_APP_SPECIFIC_PASSWORD=...`, then `npm run build`. It signs, notarises, staples and writes the dmg and zip to `dist/`.
+4. Check with `spctl -a -vv dist/mac-arm64/Invoice.app`; it should say Notarized Developer ID.

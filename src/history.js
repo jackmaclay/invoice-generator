@@ -28,7 +28,7 @@ function createHistory(dir) {
     get: (id) => read().find((item) => item.id === id) || null,
     // Regenerating an invoice overwrites its files, so it replaces its entry.
     add(entry) {
-      const key = (item) => item.pdf || item.docx;
+      const key = (item) => item.pdf || item.docx || item.id; // drafts have no file yet
       write([entry, ...read().filter((item) => key(item) !== key(entry))]);
     },
     update(id, patch) {

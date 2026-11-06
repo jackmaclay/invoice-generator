@@ -6,7 +6,7 @@ Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 - Email: only Copy email exists. Talk through Gmail compose and Mail options and pick.
 - Sidebar: floating panel now (options page 3B). Jack may switch to the icon rail (3C).
 - Data folder: history and clients are in `<Invoices>/_app-data`. Move to the app's own folder later via `dataDir()` in `main.js`.
-- Distribution: only an Apple Development certificate is installed, so builds run on this Mac only. For a shareable app, create a Developer ID Application certificate in Xcode and notarise.
+- Distribution: only an Apple Development certificate is installed, so builds run on this Mac only. Hardened runtime is on and the build script signs and notarises when a Developer ID Application certificate and the `APPLE_*` variables exist; steps are in the README Signing section. Waiting on Jack to create the certificate in Xcode.
 - Unchecked: the glass sidebar in the running app (screenshots don't capture vibrancy), Copy email pasted into Gmail, and the PDF opening from a past-invoice page.
 
 ## Accounting features (scope, not started)

@@ -27,10 +27,27 @@ function createClients(dir) {
 
   return {
     list: () => read().sort((a, b) => a.billTo.localeCompare(b.billTo)),
+    // Keeps the contact details a client already has; only what is given (and not empty) is replaced.
     upsert({ billTo, address, prefix }) {
       const key = keyOf(billTo);
+      const old = read().find((c) => c.key === key) || {};
       const rest = read().filter((c) => c.key !== key);
-      write([...rest, { key, billTo: String(billTo).trim(), address: address || '', prefix: prefix || '' }]);
+      write([...rest, { email: '', rate: '', terms: '', notes: '', ...old, key, billTo: String(billTo).trim(),
+        address: address || old.address || '', prefix: prefix || old.prefix || '' }]);
+    },
+    // Contact details edited on the Clients page.
+    save(billTo, patch) {
+      const key = keyOf(billTo);
+      const old = read().find((c) => c.key === key);
+      if (!old) throw new Error('Client not found');
+      const clean = {};
+      for (const f of ['address', 'email', 'notes', 'prefix']) if (typeof patch[f] === 'string') clean[f] = patch[f].slice(0, 500);
+      for (const f of ['rate', 'terms']) if (typeof patch[f] === 'string') {
+        const v = patch[f].trim();
+        if (v && !/^\d+(\.\d+)?$/.test(v)) throw new Error(`${f === 'rate' ? 'Rate' : 'Terms'} must be a number`);
+        clean[f] = v;
+      }
+      write(read().map((c) => (c.key === key ? { ...c, ...clean } : c)));
     },
     remove(billTo) {
       write(read().filter((c) => c.key !== keyOf(billTo)));
