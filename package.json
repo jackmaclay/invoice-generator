@@ -19,7 +19,7 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "local.invoice-generator",
+    "appId": "dev.jdmm.invoice",
     "productName": "Invoice",
     "files": [
       "main.js",
@@ -37,6 +37,12 @@
         "zip"
       ],
       "hardenedRuntime": true
+    },
+    "copyright": "Copyright © 2026 Jack Maclay",
+    "dmg": {
+      "sign": true,
+      "title": "Invoice ${version}"
     }
-  }
+  },
+  "author": "Jack Maclay"
 }

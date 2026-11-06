@@ -59,4 +59,6 @@ To make a build anyone can open:
 1. Xcode, Settings, Accounts, your team, Manage Certificates, +, Developer ID Application. Check with `security find-identity -v -p codesigning`.
 2. Get the Apple ID email, the Team ID (developer.apple.com/account, Membership details) and an app-specific password (account.apple.com, Sign-In and Security).
 3. In a terminal: `export APPLE_ID=...`, `export APPLE_TEAM_ID=...`, `export APPLE_APP_SPECIFIC_PASSWORD=...`, then `npm run build`. It signs, notarises, staples and writes the dmg and zip to `dist/`.
-4. Check with `spctl -a -vv dist/mac-arm64/Invoice.app`; it should say Notarized Developer ID.
+4. Check with `spctl -a -vv dist/mac-arm64/Invoice.app`; it should say Notarized Developer ID. The dmg is signed too; check it with `spctl -a -t open --context context:primary-signature -vv dist/Invoice-<version>-arm64.dmg`.
+
+The bundle ID is `dev.jdmm.invoice`. Builds are Apple Silicon only.
