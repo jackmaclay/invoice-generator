@@ -1,0 +1,144 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { PassThrough } = require('stream');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'invoice-cli-'));
+process.env.INVOICE_OUT = path.join(root, 'out');
+const cfg = require('../src/config');
+const { createHistory } = require('../src/history');
+const { createClients } = require('../src/clients');
+const { createRecurring } = require('../src/recurring');
+const { createExpenses } = require('../src/expenses');
+const { createOps } = require('../src/ops');
+const { runCommand, parseArgs } = require('../src/cli');
+const { serve } = require('../src/mcp');
+
+const values = {
+  ...cfg.blank(), NAME: 'Test Person', ADDRESS: '1 Test Street', EMAIL: 'test@example.com', PAYMENT_TERMS_DAYS: '14', DEFAULT_RATE: '20',
+  ACCOUNT_NAME: 'Test Account', ACCOUNT_NUMBER: '99887766', SORT_CODE: '44-55-66', CURRENCY: 'GBP',
+};
+function setup() {
+  const dir = fs.mkdtempSync(path.join(root, 'data-'));
+  process.env.INVOICE_OUT = path.join(dir, 'out'); // numbers are picked from the PDFs on disk, so each test needs its own
+  const store = { load: () => ({ ...values }), exists: () => true };
+  const ops = createOps({
+    store, history: createHistory(dir), clients: createClients(dir), recurring: createRecurring(dir), expenses: createExpenses(dir),
+    renderPdf: async () => Buffer.from('%PDF-fake'), paths: { dataDir: dir },
+  });
+  const run = async (argv, stdin = '') => {
+    const r = await runCommand(argv, { ops, version: 't', stdin: async () => stdin, isTTY: false });
+    return { ...r, json: r.out ? JSON.parse(r.out) : null, error: r.err ? JSON.parse(r.err).error : null };
+  };
+  return { ops, run, dir };
+}
+const doc = { bill_to: 'Jane Smith, Acme Ltd', project: 'Site build', lines: [{ date: '2026-11-03', description: 'Build', hours: 8 }, { description: 'Fee', amount: 99.5 }] };
+
+test('parseArgs: flags, booleans, equals form and positionals', () => {
+  const { flags, words } = parseArgs(['pay', 'AL-1', '--amount=50', '--dry-run', '--method', 'Cash']);
+  assert.deepEqual(words, ['pay', 'AL-1']);
+  assert.deepEqual(flags, { amount: '50', dry_run: true, method: 'Cash' });
+});
+
+test('create fills in number, date, rate and saves a pdf; dry run saves nothing', async () => {
+  const { run, ops } = setup();
+  const dry = await run(['create', '--dry-run'], JSON.stringify(doc));
+  assert.equal(dry.code, 0);
+  assert.equal(dry.json.total, '£259.50');
+  assert.equal(dry.json.number, 'AL-2026-001');
+  assert.equal(ops.list().items.length, 0);
+  const made = await run(['create'], JSON.stringify(doc));
+  assert.equal(made.code, 0);
+  assert.equal(made.json.item.number, 'AL-2026-001');
+  assert.ok(fs.existsSync(made.json.pdf));
+  const next = await run(['create'], JSON.stringify(doc));
+  assert.equal(next.json.item.number, 'AL-2026-002');
+  assert.match(next.json.email.text, /Amount due/);
+});
+
+test('pay, status, show and list agree on the balance', async () => {
+  const { run } = setup();
+  await run(['create'], JSON.stringify(doc));
+  const part = await run(['pay', 'AL-2026-001', '--amount', '100']);
+  assert.equal(part.json.item.balance, '£159.50');
+  assert.equal((await run(['pay', 'AL-2026-001', '--amount', '999'])).code, 1);
+  await run(['status', 'AL-2026-001', 'paid']);
+  const shown = await run(['show', 'AL-2026-001']);
+  assert.equal(shown.json.item.status, 'paid');
+  assert.equal(shown.json.item.balancePence, 0);
+  const paid = await run(['list', '--status', 'paid']);
+  assert.equal(paid.json.count, 1);
+  assert.equal((await run(['list', '--status', 'draft'])).json.count, 0);
+});
+
+test('edit changes a saved document and keeps its id', async () => {
+  const { run } = setup();
+  const made = await run(['create'], JSON.stringify(doc));
+  const edited = await run(['edit', 'AL-2026-001'], JSON.stringify({ project: 'Site build v2' }));
+  assert.equal(edited.code, 0);
+  assert.equal(edited.json.item.id, made.json.item.id);
+  assert.equal(edited.json.item.project, 'Site build v2');
+});
+
+test('destructive commands need --yes and bad usage exits 2', async () => {
+  const { run } = setup();
+  await run(['create'], JSON.stringify(doc));
+  const no = await run(['remove', 'AL-2026-001']);
+  assert.equal(no.code, 2);
+  assert.match(no.error, /--yes/);
+  assert.equal((await run(['void', 'AL-2026-001'])).code, 2);
+  assert.equal((await run(['void', 'AL-2026-001', '--yes'])).json.item.voided, true);
+  assert.equal((await run(['void', 'AL-2026-001', '--undo'])).json.item.voided, false);
+  assert.equal((await run(['remove', 'AL-2026-001', '--yes'])).code, 0);
+  assert.equal((await run(['nope'])).code, 2);
+  assert.equal((await run(['create'], '{not json')).code, 2);
+  assert.equal((await run(['show', 'AL-9999-001'])).code, 1);
+});
+
+test('clients, expenses, summary and export', async () => {
+  const { run } = setup();
+  await run(['clients', 'add', 'Jane Smith, Acme Ltd', '--address', '1 High St']);
+  await run(['clients', 'save', 'Jane Smith, Acme Ltd', '--rate', '30']);
+  const made = await run(['create'], JSON.stringify({ ...doc, lines: [{ description: 'Build', hours: 2 }] }));
+  assert.equal(made.json.item.total, '£60.00'); // client rate wins over the profile rate
+  const ex = await run(['expenses', 'add', '--category', 'Software', '--amount', '12', '--vat', '2', '--description', 'Tool', '--date', '2026-11-02']);
+  assert.equal(ex.json.item.amount, 1200);
+  assert.equal((await run(['expenses', 'add', '--category', 'Nope', '--amount', '1'])).code, 1);
+  assert.equal((await run(['expenses'])).json.items.length, 1);
+  assert.ok((await run(['summary', '--period', 'all'])).json.summary);
+  const out = await run(['export', 'expenses', '--period', 'all']);
+  assert.equal(out.json.rows, 1);
+  assert.ok(fs.existsSync(out.json.file));
+});
+
+test('doctor reports what is set but never the values', async () => {
+  const { run } = setup();
+  const r = await run(['doctor']);
+  assert.equal(r.json.profile.bankDetails, true);
+  assert.ok(!r.out.includes('99887766') && !r.out.includes('44-55-66'));
+});
+
+test('mcp: initialise, list tools, call one, report errors', async () => {
+  const { ops } = setup();
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const lines = [];
+  output.on('data', (c) => lines.push(...String(c).split('\n').filter(Boolean).map((l) => JSON.parse(l))));
+  const done = serve({ ops, version: 't', stdin: async () => '', isTTY: false }, { input, output });
+  const send = (m) => input.write(`${JSON.stringify(m)}\n`);
+  send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } });
+  send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'invoice_create', arguments: doc } });
+  send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'invoice_remove', arguments: { id: 'AL-2026-001' } } });
+  input.end();
+  await done;
+  const by = (id) => lines.find((l) => l.id === id);
+  assert.equal(by(1).result.serverInfo.name, 'invoice');
+  assert.ok(by(2).result.tools.some((t) => t.name === 'invoice_create'));
+  assert.equal(JSON.parse(by(3).result.content[0].text).item.number, 'AL-2026-001');
+  assert.equal(by(4).result.isError, true);
+});

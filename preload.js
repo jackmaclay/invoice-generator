@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('api', {
   generate: call('invoice:generate'),
   openLogs: call('app:logs'),
   restart: call('app:restart'),
+  onDataChanged: (callback) => ipcRenderer.on('data:changed', () => callback()),
   onUpdateReady: (callback) => ipcRenderer.on('update:ready', () => callback()),
   previewHtml: call('preview:html'),
   previewPdf: call('preview:pdf'),

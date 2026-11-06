@@ -26,6 +26,27 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 - Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
 - Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal) and accent colour, currency (pound, dollar, euro, yen and more), history on or off, open the log folder, version.
 
+## Command line and AI
+
+`Invoice --cli <command>` runs the app headless (no window) for scripts and AI agents. Output is JSON; errors go to stderr as `{"ok":false,"error":...}` with exit code 1 (failed) or 2 (bad usage). It reads the same profile, history and data as the window, and PDFs come from the same printer.
+
+```
+ln -s "$PWD/scripts/invoice" /usr/local/bin/invoice    one-off; finds Invoice.app in /Applications, ~/Applications or dist/ (or set INVOICE_APP)
+invoice help                                           every command
+invoice create < doc.json                              or --file doc.json, or --json '{...}'; --dry-run checks without saving
+invoice list --status overdue --text
+invoice pay AL-2026-001 --amount 100
+npm run dev:cli -- list                                against the made-up data in .dev/
+```
+
+- A document needs only `bill_to`, `project` and `lines`. Number, date, address, rate and terms come from the client and profile. Dates are `YYYY-MM-DD`.
+- Commands: `doctor`, `next`, `list`, `show`, `create`, `edit`, `status`, `pay`, `pay-remove`, `void`, `remind`, `email`, `remove`, `clients [list|add|save|remove]`, `expenses [list|add|remove]`, `recurring [list|add|pause|resume|remove]`, `summary`, `export`.
+- `remove`, `void`, and the `remove` subcommands need `--yes`. Nothing sends email: `email` and `remind` print the text.
+- Documents are named by id, number or the start of an id. `doctor` reports what is set up, never the values; no command prints profile values.
+- `invoice mcp` is an MCP server over stdio with the same commands as `invoice_*` tools: `claude mcp add invoice -- /usr/local/bin/invoice mcp`.
+- The open window refreshes when the command line changes the data (not while a form or settings field is being edited).
+- The logic is in `src/ops.js`, shared by the window and the CLI; the command table is `src/cli.js`, the MCP server `src/mcp.js`. The first run may ask the keychain for access to the profile.
+
 ## The invoice
 
 `src/invoice.js` builds one HTML document from the form and Settings. The window shows that HTML as the live preview, and the saved PDF is the same HTML printed by Electron (`src/pdf.js`, A4), so the two cannot differ. A saved invoice's page shows its PDF. Half-typed lines never break the preview. A line with an amount and no hours or rate is a flat fee. A long invoice runs onto more pages in the PDF; the preview shows it as one tall page.

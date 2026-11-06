@@ -20,4 +20,16 @@ Jack asked whether this is QuickBooks. It is not: it is an invoice maker with hi
 5. Expenses: date, category, amount, VAT and a receipt copied into the app's data folder; profit is income minus expenses; CSV export.
 6. Credit notes and void.
 
+## CLI for AI and scripts (built 2026-11-06 on branch `cli-mode`, not merged)
+
+Headless mode so an AI agent or script can run the app: `Invoice --cli <command> --json`, with an `invoice` shim on the PATH.
+
+- Step 1: move the logic out of the `ipcMain.handle` bodies in `main.js` into `src/ops.js` (takes the stores, returns plain data). IPC and CLI both call it; behaviour unchanged, tests cover it.
+- Step 2: `src/cli.js` in the Electron main process: parse args, skip the window and the single-instance lock, run an op, print JSON, exit with a code. PDFs still render through `src/pdf.js`; bank details still come from the keychain.
+- Step 3: the running window reloads when `history.json` or `clients.json` change on disk.
+- Step 4: `invoice mcp` (stdio MCP server over the same ops) and a README section for agents.
+- Rules: no command prints profile values or bank details; delete, void and clear need `--yes`; `--dry-run` on writes; no sending email.
+- Unchecked: the window refreshing live on a real CLI write, the packaged app's keychain prompt on first CLI use, `npm run build` with the new files, the `ln -s` shim against an installed app.
+- Commands: `next`, `list`, `show`, `create` (JSON on stdin), `edit`, `status`, `pay`, `void`, `remind`, `clients`, `expenses`, `summary`, `export`, `doctor`.
+
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.

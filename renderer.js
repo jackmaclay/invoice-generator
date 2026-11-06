@@ -459,6 +459,20 @@ function viewSettings() {
   settingsPreview();
 }
 
+// ---------- changes made outside the window (the command line) ----------
+let externalBusy = false;
+api.onDataChanged(async () => {
+  if (externalBusy || !S.view) return; // not started yet
+  externalBusy = true;
+  try {
+    await reload();
+    const editing = ['new', 'settings'].includes(S.view) || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
+    if (editing) renderSide();
+    else if (S.view === 'detail' && !find(S.id)) go('new');
+    else go(S.view, S.id);
+  } finally { externalBusy = false; }
+});
+
 // ---------- update toast ----------
 api.onUpdateReady(() => { $('#toast').hidden = false; });
 $('#toast-x').onclick = () => { $('#toast').hidden = true; };

@@ -1,13 +1,15 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme } = require('electron');
-const crypto = require('crypto');
+const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const gen = require('./src/generator');
 const cfg = require('./src/config');
 const { createHistory } = require('./src/history');
 const { createClients } = require('./src/clients');
-const { effectiveStatus } = require('./src/status');
+const { createRecurring } = require('./src/recurring');
+const { createExpenses } = require('./src/expenses');
+const { createOps } = require('./src/ops');
+const { runCommand } = require('./src/cli');
 const preview = require('./src/preview');
 const invoice = require('./src/invoice');
 const { watchForUpdate } = require('./src/updates');
@@ -17,13 +19,14 @@ if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_US
 
 const TEST = process.env.INVOICE_TEST === '1';
 const DEV = process.env.INVOICE_DEV === '1';
+const CLI = process.argv.includes('--cli');
 const { createLogger } = require('./src/log');
 const log = createLogger(process.env.INVOICE_LOG || path.join(app.getPath('userData'), 'logs'));
 process.on('uncaughtException', (e) => { log.error(`uncaughtException: ${e.stack || e}`); });
 process.on('unhandledRejection', (e) => { log.error(`unhandledRejection: ${e && e.stack || e}`); });
 
 // One window only: a second launch focuses the first.
-if (!TEST && !app.requestSingleInstanceLock()) app.quit();
+if (!TEST && !CLI && !app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => {
   const [win] = BrowserWindow.getAllWindows();
   if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
@@ -31,6 +34,11 @@ app.on('second-instance', () => {
 let store;
 let history;
 let clients;
+let recurring;
+let expenses;
+let ops;
+let lastOwnWrite = 0;
+let pendingReceipt = null; // chosen in the file dialog, copied when the expense is saved
 let ready = Promise.resolve();
 const bootStarted = Date.now();
 
@@ -90,12 +98,12 @@ function createWindow() {
   return win;
 }
 
-const inOutputFolder = (p) => path.resolve(String(p)).startsWith(path.resolve(gen.outRoot()) + path.sep);
 const guard = (name, fn) => async (_event, ...args) => {
   const started = Date.now();
   try {
     await ready;
     const result = { ok: true, ...(await fn(...args)) };
+    lastOwnWrite = Date.now();
     const ms = Date.now() - started;
     if (ms > 2000 || name === 'invoice:generate') log.info(`${name} ok ${ms}ms`);
     return result;
@@ -105,6 +113,7 @@ const guard = (name, fn) => async (_event, ...args) => {
   }
 };
 
+// The window's handlers are thin: the work is in src/ops.js, which the command line (src/cli.js) shares.
 function registerHandlers() {
   // Live preview: the exact HTML the PDF is printed from. Real bank details stay in the main process
   // except inside this document, which is the invoice itself.
@@ -113,7 +122,7 @@ function registerHandlers() {
     return { html: invoice.invoiceHTML(req.data || {}, config) };
   }));
   ipcMain.handle('preview:pdf', guard('preview:pdf', async (p) => {
-    if (!inOutputFolder(p)) throw new Error('Not an invoice file');
+    if (!ops.inOutputFolder(p)) throw new Error('Not an invoice file');
     const work = path.join(app.getPath('userData'), 'preview');
     fs.mkdirSync(work, { recursive: true, mode: 0o700 });
     const copy = path.join(work, 'saved.pdf');
@@ -151,85 +160,64 @@ function registerHandlers() {
     return { rate: merged.DEFAULT_RATE, terms: merged.PAYMENT_TERMS_DAYS, keepHistory: keepHistory(merged) };
   }));
 
+  ipcMain.handle('invoice:next', guard('invoice:next', (prefix) => ({ number: ops.nextNumber(prefix) })));
+  ipcMain.handle('invoice:generate', guard('invoice:generate', (data) => ops.generate(data)));
 
-  ipcMain.handle('invoice:next', guard('invoice:next', (prefix) => ({ number: gen.nextNumber(String(prefix || 'INV').toUpperCase()) })));
+  ipcMain.handle('history:list', guard('history:list', () => ops.list()));
+  ipcMain.handle('history:update', guard('history:update', (id, patch) => { if (patch.status) ops.setStatus(id, patch.status); return {}; }));
+  ipcMain.handle('history:payment', guard('history:payment', (id, p) => { ops.addPayment(id, p); return {}; }));
+  ipcMain.handle('history:payment-remove', guard('history:payment-remove', (id, paymentId) => { ops.removePayment(id, paymentId); return {}; }));
+  ipcMain.handle('history:void', guard('history:void', (id, on) => { ops.setVoid(id, on); return {}; }));
+  ipcMain.handle('history:reminder', guard('history:reminder', (id) => { ops.markReminder(id); return {}; }));
+  ipcMain.handle('history:remind-email', guard('history:remind-email', (id) => ({ email: ops.reminderEmail(id) })));
+  ipcMain.handle('history:remove', guard('history:remove', (id) => { history.remove(id); return {}; }));
+  ipcMain.handle('history:clear', guard('history:clear', () => { ops.clearHistory(); return {}; }));
+  ipcMain.handle('history:email', guard('history:email', (id) => ({ email: ops.documentEmail(id) })));
 
-  ipcMain.handle('invoice:generate', guard('invoice:generate', async (data) => {
-    for (const key of ['number', 'bill_to', 'project']) {
-      if (!String(data[key] || '').trim()) throw new Error(`${key.replace('_', ' ')} is required`);
-    }
-    if (!data.lines || !data.lines.length) throw new Error('Add at least one line of work');
-    const config = store.load();
-    gen.setCurrency(config.CURRENCY);
-    const editId = data.editId;
-    delete data.editId;
-    const old = editId ? history.get(editId) : null;
-    const { total } = gen.buildLines(data.lines);
-    const { docx, pdf } = await gen.generate(data, config, { render: htmlToPdf });
-    if (old) {
-      // Editing: drop the old entry, and its files if the name changed.
-      for (const f of [old.docx, old.pdf]) {
-        if (f && f !== docx && f !== pdf && inOutputFolder(f)) { try { fs.unlinkSync(f); } catch { /* already gone */ } }
-      }
-      history.remove(old.id);
-    }
-    const sender = config.NAME || 'Invoice';
-    const entry = {
-      id: old ? old.id : crypto.randomUUID(),
-      createdAt: old ? old.createdAt : new Date().toISOString(),
-      number: data.number,
-      billTo: data.bill_to,
-      project: data.project,
-      date: data.date,
-      total: gen.money(total),
-      dueISO: gen.dueISO(data, config),
-      status: old ? old.status : 'draft',
-      docx,
-      pdf,
-      data,
-    };
-    clients.upsert({ billTo: data.bill_to, address: data.bill_to_address || '', prefix: data.number.split('-')[0] });
-    if (keepHistory(config) || old) history.add(entry);
-    return { entry: { ...entry, effective: effectiveStatus(entry) }, email: gen.buildEmail(data, total, config, sender) };
+  ipcMain.handle('clients:remove', guard('clients:remove', (billTo) => { ops.clients.remove(billTo); return {}; }));
+  ipcMain.handle('clients:save', guard('clients:save', (billTo, patch) => { ops.clients.save(billTo, patch); return {}; }));
+  ipcMain.handle('clients:add', guard('clients:add', (billTo, address) => { ops.clients.add(billTo, address); return {}; }));
+
+  ipcMain.handle('recurring:list', guard('recurring:list', () => ({ items: ops.recurring.list() })));
+  ipcMain.handle('recurring:add', guard('recurring:add', (entryId, every, start) => { ops.addRecurring(entryId, every, start); return {}; }));
+  ipcMain.handle('recurring:update', guard('recurring:update', (id, patch) => { ops.recurring.setActive(id, patch.active); return {}; }));
+  ipcMain.handle('recurring:remove', guard('recurring:remove', (id) => { ops.recurring.remove(id); return {}; }));
+
+  ipcMain.handle('summary:get', guard('summary:get', (period) => ({ summary: ops.summary(period) })));
+  ipcMain.handle('export:csv', guard('export:csv', (what, period) => {
+    const out = ops.exportCsv(what, period);
+    shell.showItemInFolder(out.file);
+    return out;
   }));
 
-  ipcMain.handle('history:list', guard('history:list', () => ({
-    items: history.list().map((e) => ({ ...e, effective: effectiveStatus(e) })),
-    clients: clients.list(),
-  })));
-  ipcMain.handle('history:update', guard('history:update', (id, patch) => {
-    const allowed = {};
-    const entry = history.get(id) || {};
-    const today = gen.isoDate(new Date());
-    if (['draft', 'sent', 'paid'].includes(patch.status)) {
-      allowed.status = patch.status;
-      if (patch.status === 'draft') { allowed.sentAt = null; allowed.paidAt = null; }
-      if (patch.status === 'sent') { allowed.sentAt = entry.sentAt || today; allowed.paidAt = null; }
-      if (patch.status === 'paid') allowed.paidAt = entry.paidAt || today;
-    }
-    history.update(id, allowed);
+  ipcMain.handle('expense:list', guard('expense:list', () => ({ items: ops.expenses.list(), categories: ops.CATEGORIES })));
+  ipcMain.handle('expense:pick-receipt', guard('expense:pick-receipt', async () => {
+    const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow(), {
+      title: 'Choose a receipt', properties: ['openFile'], filters: [{ name: 'Receipts', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'heic', 'webp', 'gif'] }],
+    });
+    pendingReceipt = r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+    return { name: pendingReceipt ? path.basename(pendingReceipt) : '' };
+  }));
+  ipcMain.handle('expense:add', guard('expense:add', (x) => {
+    ops.expenses.add(x, x.withReceipt ? pendingReceipt : null);
+    pendingReceipt = null;
     return {};
   }));
-  ipcMain.handle('history:remove', guard('history:remove', (id) => { history.remove(id); return {}; }));
-  ipcMain.handle('history:clear', guard('history:clear', () => { history.clear(); return {}; }));
-  ipcMain.handle('history:email', guard('history:email', async (id) => {
-    const entry = history.get(id);
-    if (!entry) throw new Error('Invoice not found');
-    const config = store.load();
-    gen.setCurrency(config.CURRENCY);
-    const { total } = gen.buildLines(entry.data.lines);
-    const sender = config.NAME || 'Invoice';
-    return { email: gen.buildEmail(entry.data, total, config, sender) };
+  ipcMain.handle('expense:remove', guard('expense:remove', (id) => { ops.expenses.remove(id); return {}; }));
+  ipcMain.handle('expense:open-receipt', guard('expense:open-receipt', (id) => {
+    const p = ops.expenses.receiptPath(ops.expenses.get(id));
+    if (!p || !fs.existsSync(p)) throw new Error('No receipt saved for this expense');
+    shell.openPath(p);
+    return {};
   }));
-  ipcMain.handle('clients:remove', guard('clients:remove', (billTo) => { clients.remove(billTo); return {}; }));
 
   ipcMain.handle('file:open', guard('file:open', (p) => {
-    if (!inOutputFolder(p)) throw new Error('Not an invoice file');
+    if (!ops.inOutputFolder(p)) throw new Error('Not an invoice file');
     shell.openPath(p);
     return {};
   }));
   ipcMain.handle('file:reveal', guard('file:reveal', (p) => {
-    if (!inOutputFolder(p)) throw new Error('Not an invoice file');
+    if (!ops.inOutputFolder(p)) throw new Error('Not an invoice file');
     shell.showItemInFolder(p);
     return {};
   }));
@@ -239,29 +227,91 @@ function registerHandlers() {
   }));
 }
 
-app.whenReady().then(async () => {
-  // Test runs use plain Electron, which would ask the keychain for "Electron Safe Storage" every time.
+// Changes made outside the window (the command line) show up without a relaunch. The window's own writes
+// are ignored for a moment so it does not redraw under its own click.
+function watchData(win) {
+  let timer = null;
+  const files = new Set(['history.json', 'clients.json', 'expenses.json', 'recurring.json']);
+  try {
+    fs.mkdirSync(dataDir(), { recursive: true, mode: 0o700 });
+    fs.watch(dataDir(), (_type, name) => {
+      if (!files.has(String(name || '').replace(/\.tmp$/, ''))) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (Date.now() - lastOwnWrite < 1500 || win.isDestroyed()) return;
+        win.webContents.send('data:changed');
+      }, 300);
+    });
+  } catch (e) { log.warn(`data watch failed: ${e.message}`); }
+}
+
+function makeOps() {
   store = cfg.createStore(app.getPath('userData'), (TEST || DEV) ? null : safeStorage);
   history = createHistory(dataDir());
   clients = createClients(dataDir());
-  // The first safeStorage call can take several seconds, so the window opens straight away and
-  // anything that needs the profile waits on `ready`.
-  ready = (async () => {
-    await store.init();
-    applyAppearance(store.load());
-    gen.setCurrency(store.load().CURRENCY);
-    log.info(`profile ready ${Date.now() - bootStarted}ms after start`);
-  })();
-  ready.catch((e) => log.error(`profile failed to load: ${e.stack || e}`));
-  log.info(`start v${app.getVersion()} electron ${process.versions.electron} ${process.platform} ${process.arch}`);
-  registerHandlers();
-  createWindow();
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
+  recurring = createRecurring(dataDir());
+  expenses = createExpenses(dataDir());
+  ops = createOps({ store, history, clients, recurring, expenses, log, renderPdf: htmlToPdf, paths: { dataDir: dataDir() } });
+}
 
-app.on('before-quit', () => log.info('quit'));
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+// `Invoice --cli <command>`: no window, one command, JSON out, then exit. See src/cli.js.
+async function runCli() {
+  if (app.dock) app.dock.hide();
+  makeOps();
+  let code = 1;
+  try {
+    await store.init();
+    gen.setCurrency(store.load().CURRENCY);
+    const argv = process.argv.slice(process.argv.indexOf('--cli') + 1);
+    const stdin = () => new Promise((resolve) => {
+      let text = '';
+      process.stdin.setEncoding('utf8');
+      process.stdin.on('data', (c) => { text += c; });
+      process.stdin.on('end', () => resolve(text));
+    });
+    const ctx = { ops, version: app.getVersion(), stdin, isTTY: !!process.stdin.isTTY, log };
+    if (argv[0] === 'mcp') {
+      await require('./src/mcp').serve(ctx);
+      app.exit(0);
+      return;
+    }
+    const result = await runCommand(argv, ctx);
+    await new Promise((resolve) => process.stdout.write(result.out, resolve));
+    if (result.err) await new Promise((resolve) => process.stderr.write(result.err, resolve));
+    code = result.code;
+  } catch (e) {
+    log.error(`cli failed: ${e.message}`);
+    process.stderr.write(`${JSON.stringify({ ok: false, error: e.message })}\n`);
+  }
+  app.exit(code);
+}
+
+if (CLI) {
+  app.whenReady().then(runCli);
+} else {
+  app.whenReady().then(async () => {
+    // Test runs use plain Electron, which would ask the keychain for "Electron Safe Storage" every time.
+    makeOps();
+    // The first safeStorage call can take several seconds, so the window opens straight away and
+    // anything that needs the profile waits on `ready`.
+    ready = (async () => {
+      await store.init();
+      applyAppearance(store.load());
+      gen.setCurrency(store.load().CURRENCY);
+      log.info(`profile ready ${Date.now() - bootStarted}ms after start`);
+    })();
+    ready.catch((e) => log.error(`profile failed to load: ${e.stack || e}`));
+    log.info(`start v${app.getVersion()} electron ${process.versions.electron} ${process.platform} ${process.arch}`);
+    registerHandlers();
+    const win = createWindow();
+    watchData(win);
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on('before-quit', () => log.info('quit'));
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}
