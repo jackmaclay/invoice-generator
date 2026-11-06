@@ -165,12 +165,12 @@ function registerHandlers() {
 
   ipcMain.handle('history:list', guard('history:list', () => ops.list()));
   ipcMain.handle('history:update', guard('history:update', (id, patch) => { if (patch.status) ops.setStatus(id, patch.status); return {}; }));
-  ipcMain.handle('history:payment', guard('history:payment', (id, p) => { ops.addPayment(id, p); return {}; }));
+  ipcMain.handle('history:payment', guard('history:payment', (id, p, opts) => { ops.addPayment(id, p, opts || {}); return {}; }));
   ipcMain.handle('history:payment-remove', guard('history:payment-remove', (id, paymentId) => { ops.removePayment(id, paymentId); return {}; }));
   ipcMain.handle('history:void', guard('history:void', (id, on) => { ops.setVoid(id, on); return {}; }));
   ipcMain.handle('history:reminder', guard('history:reminder', (id) => { ops.markReminder(id); return {}; }));
   ipcMain.handle('history:remind-email', guard('history:remind-email', (id) => ({ email: ops.reminderEmail(id) })));
-  ipcMain.handle('history:remove', guard('history:remove', (id) => { history.remove(id); return {}; }));
+  ipcMain.handle('history:remove', guard('history:remove', (id) => { ops.removeEntry(id); return {}; }));
   ipcMain.handle('history:clear', guard('history:clear', () => { ops.clearHistory(); return {}; }));
   ipcMain.handle('history:email', guard('history:email', (id) => ({ email: ops.documentEmail(id) })));
 

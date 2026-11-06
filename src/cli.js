@@ -70,9 +70,12 @@ const TOOLS = [
   },
   {
     name: 'pay', description: 'Record a payment on an invoice. Part payments leave a balance.',
-    props: { id: ID, amount: { type: ['string', 'number'], description: 'Amount received' }, date: str('YYYY-MM-DD, default today'), method: str('Bank transfer, Cash, Card, Cheque or Other') },
+    props: {
+      id: ID, amount: { type: ['string', 'number'], description: 'Amount received' }, date: str('YYYY-MM-DD, default today'), method: str('Bank transfer, Cash, Card, Cheque or Other'),
+      allow_over: { type: 'boolean', description: 'Accept more than the balance due' }, credit_note: { type: 'boolean', description: 'With allow_over: draft a credit note for the extra' },
+    },
     required: ['id', 'amount'], positional: ['id'],
-    run: (a, { ops }) => { ops.addPayment(a.id, a); return { item: slim(ops.show(a.id)) }; },
+    run: (a, { ops }) => { ops.addPayment(a.id, a, { allowOver: !!(a.allow_over || a.credit_note), creditNote: !!a.credit_note }); return { item: slim(ops.show(a.id)) }; },
   },
   {
     name: 'pay_remove', description: 'Remove a recorded payment (ids are in show).', props: { id: ID, payment_id: str('Payment id') }, required: ['id', 'payment_id'], positional: ['id', 'payment_id'],
@@ -91,7 +94,7 @@ const TOOLS = [
   },
   { name: 'email', description: 'The cover email for a document (subject, text and html). Nothing is sent.', props: { id: ID }, required: ['id'], positional: ['id'], run: (a, { ops }) => ({ email: ops.documentEmail(a.id) }) },
   {
-    name: 'remove', description: 'Delete a document from history. Its PDF stays on disk.', props: { id: ID, yes: YES }, required: ['id'], positional: ['id'], confirm: () => true,
+    name: 'remove', description: 'Delete a document from history and its PDF from the invoices folder.', props: { id: ID, yes: YES }, required: ['id'], positional: ['id'], confirm: () => true,
     run: (a, { ops }) => { const e = ops.find(a.id); ops.removeEntry(a.id); return { removed: e.number }; },
   },
   { name: 'clients_list', description: 'Saved clients with address, email, rate, terms and number prefix.', props: {}, run: (a, { ops }) => ({ items: ops.clients.list() }) },
@@ -101,11 +104,12 @@ const TOOLS = [
   },
   {
     name: 'clients_save', description: 'Change a saved client. Rate and terms are numbers; they apply to new documents.',
-    props: { name: str('Bill-to name'), address: str('Address'), email: str('Email'), notes: str('Notes'), prefix: str('Number prefix'), rate: { type: ['string', 'number'] }, terms: { type: ['string', 'number'] } },
+    props: { name: str('Bill-to name'), rename: str('New bill-to name'), address: str('Address'), email: str('Email'), notes: str('Notes'), prefix: str('Number prefix'), rate: { type: ['string', 'number'] }, terms: { type: ['string', 'number'] } },
     required: ['name'], positional: ['name'],
     run: (a, { ops }) => {
       const patch = {};
       for (const f of ['address', 'email', 'notes', 'prefix', 'rate', 'terms']) if (a[f] !== undefined) patch[f] = String(a[f]);
+      if (a.rename !== undefined) patch.billTo = String(a.rename);
       ops.clients.save(a.name, patch);
       return { items: ops.clients.list() };
     },
@@ -144,7 +148,7 @@ const TOOLS = [
   },
 ];
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
-const BOOLEAN = new Set(['yes', 'dry_run', 'undo', 'mark', 'text', 'help']);
+const BOOLEAN = new Set(['yes', 'dry_run', 'undo', 'mark', 'text', 'help', 'allow_over', 'credit_note']);
 
 class UsageError extends Error {}
 

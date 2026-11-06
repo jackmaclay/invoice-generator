@@ -28,14 +28,15 @@ app.whenReady().then(async () => {
   // The profile loads in the background; wait until the window has it.
   for (let i = 0; i < 60; i++) { await sleep(500); if (await win.webContents.executeJavaScript('!!(window.S && S.fields)').catch(() => false)) break; }
   const run = (code) => win.webContents.executeJavaScript(code);
-  const shot = async (name) => { await sleep(500); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
+  // The hidden window can hand back the previous frame, so the first capture is thrown away.
+  const shot = async (name) => { await sleep(500); await win.webContents.capturePage(); await sleep(400); await win.webContents.capturePage(); await sleep(400); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
   const log = [];
 
   fs.writeFileSync(path.join(out, 'early-log.txt'), rlog.join('\n'));
   await shot('1-new-empty');
   await run(`(async () => {
     const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
-    set('f-bill', 'Jane Smith, Acme Ltd'); set('f-addr', '1 High Street\\nTown, AB1 2CD'); set('f-project', 'Website redesign');
+    set('f-name', 'Jane Smith'); set('f-co', 'Acme Ltd'); set('f-addr', '1 High Street\\nTown, AB1 2CD'); set('f-project', 'Website redesign');
     await new Promise(r => setTimeout(r, 400));
     const row = document.querySelector('.line');
     row.querySelector('[data-k=description]').value = 'Development work'; row.querySelector('[data-k=hours]').value = '8'; row.querySelector('[data-k=rate]').value = '20';
@@ -68,6 +69,64 @@ app.whenReady().then(async () => {
   await shot('6-new-dark');
   await run(`document.querySelector('#history .row').click()`);
   await shot('7-detail-dark');
+
+
+  // ---- accounting features: seed through the same IPC the window uses, then look at each page ----
+  const call = (code) => run(`(async () => JSON.stringify(await ${code}))()`).then(JSON.parse);
+  const line = (d, hours, rate) => ({ date: d, description: 'Development work', hours, rate });
+  const base = { bill_to: 'Sam Jones, Birch Studio', bill_to_address: '2 Mill Lane\nTown, CD3 4EF', project: 'Brand site', lines: [line('01/10/2026', '10', '40')] };
+  const old = await call(`api.generate(${JSON.stringify({ ...base, kind: 'invoice', number: 'BS-2026-001', date: '1 October 2026', terms: '14' })})`);
+  await call(`api.updateEntry(${JSON.stringify(old.entry.id)}, { status: 'sent' })`);
+  await call(`api.addPayment(${JSON.stringify(old.entry.id)}, { amount: '150', date: '2026-10-20', method: 'Bank transfer' })`);
+  const quote = await call(`api.generate(${JSON.stringify({ ...base, kind: 'quote', number: 'QBS-2026-001', date: '3 November 2026', project: 'Mobile app', lines: [line('03/11/2026', '20', '45')] })})`);
+  const credit = await call(`api.generate(${JSON.stringify({ ...base, kind: 'credit', number: 'CNBS-2026-001', credit_for: 'BS-2026-001', date: '4 November 2026', lines: [line('04/11/2026', '1', '-40')] })})`);
+  await call(`api.saveClient('Sam Jones, Birch Studio', { email: 'sam@example.com', rate: '40', terms: '30' })`);
+  await call(`api.addExpense({ date: '2026-11-02', category: 'Software', description: 'Design tool', amount: '12.00', vat: '2.00' })`);
+  await call(`api.addExpense({ date: '2026-10-15', category: 'Travel', description: 'Train to client', amount: '48.60', vat: '0' })`);
+  await call(`api.addRecurring(${JSON.stringify(old.entry.id)}, 'monthly', '2026-11-01')`);
+  log.push('seed: ' + JSON.stringify([old.ok, quote.ok, credit.ok]) + ' ' + [old.error, quote.error, credit.error].filter(Boolean).join('; '));
+  await run(`reload().then(() => go('detail', ${JSON.stringify(old.entry.id)}))`);
+  await sleep(800);
+  await shot('8-detail-part-paid');
+  await run(`reload().then(() => go('detail', ${JSON.stringify(quote.entry.id)}))`);
+  await shot('9-detail-quote');
+  for (const v of ['overview', 'overdue', 'expenses', 'clients', 'recurring']) {
+    await run(`document.getElementById('nav-${v}').click()`);
+    await sleep(700);
+    await shot(`10-${v}`);
+  }
+  await run(`document.getElementById('nav-new').click()`);
+  await run(`reload().then(() => go('detail', ${JSON.stringify(old.entry.id)})).then(() => document.getElementById('credit').click())`);
+  log.push('credit form: ' + await run(`document.getElementById('title').textContent + ' | ' + document.getElementById('f-number').value + ' | ' + document.getElementById('f-credit').value + ' | ' + document.getElementById('tot').textContent`));
+  await shot('11-new-credit-note');
+  log.push('sidebar badges: ' + await run(`document.getElementById('b-overdue').textContent + '/' + document.getElementById('b-recurring').textContent`));
+  const sum = await call('api.summary("all")');
+  log.push('summary: ' + JSON.stringify({ ...sum.summary, months: undefined, clients: undefined }));
+
+  // ---- confirm sheets, overpayment and the new Repeating table ----
+  await run(`reload().then(() => go('detail', ${JSON.stringify(old.entry.id)}))`);
+  await sleep(600);
+  await run(`(() => { const a = document.getElementById('p-amt'); a.value = '999'; document.getElementById('p-go').click(); })()`);
+  await sleep(300);
+  await shot('12-overpay-sheet');
+  await run(`document.getElementById('m-cancel').click()`);
+  await run(`(() => { const a = document.getElementById('p-amt'); a.value = 'abc'; document.getElementById('p-go').click(); })()`);
+  await shot('12b-payment-error');
+  log.push('payment error text: ' + await run(`document.getElementById('p-err').textContent`));
+  await run(`document.getElementById('void').click()`);
+  await sleep(300);
+  await shot('13-void-sheet');
+  await run(`document.getElementById('m-cancel').click()`);
+  const over = await call(`api.addPayment(${JSON.stringify(old.entry.id)}, { amount: '250', date: '2026-11-05', method: 'Cash' }, { allowOver: true, creditNote: true })`);
+  await run('reload()');
+  log.push('overpay ok: ' + over.ok + ' credit drafts: ' + await run(`S.history.filter((e) => e.kind === 'credit' && !e.pdf).map((e) => e.number + ' ' + e.total).join(', ')`)
+    + ' status: ' + await run(`S.history.find((e) => e.id === ${JSON.stringify(old.entry.id)}).effective`));
+  await run(`document.getElementById('nav-recurring').click()`);
+  await sleep(500);
+  await run(`document.querySelector('tr.pick[data-id]').click()`);
+  await shot('14-repeating-table');
+  await run(`document.getElementById('new-rep').click()`);
+  await shot('15-repeating-new');
 
   const files = fs.readdirSync(path.join(out, 'invoices'), { recursive: true }).map(String);
   log.push('files: ' + files.join(', '));

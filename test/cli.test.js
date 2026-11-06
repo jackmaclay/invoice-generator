@@ -142,3 +142,41 @@ test('mcp: initialise, list tools, call one, report errors', async () => {
   assert.equal(JSON.parse(by(3).result.content[0].text).item.number, 'AL-2026-001');
   assert.equal(by(4).result.isError, true);
 });
+
+test('pay: overpaying needs allow-over, and credit-note drafts the extra', async () => {
+  const { run } = setup();
+  await run(['create'], JSON.stringify(doc)); // 259.50
+  assert.equal((await run(['pay', 'AL-2026-001', '--amount', '300'])).code, 1);
+  const paid = await run(['pay', 'AL-2026-001', '--amount', '300', '--credit-note']);
+  assert.equal(paid.code, 0);
+  assert.equal(paid.json.item.status, 'paid');
+  const credits = (await run(['list', '--kind', 'credit'])).json.items;
+  assert.equal(credits.length, 1);
+  assert.equal(credits[0].number, 'CNAL-2026-001');
+  assert.equal(credits[0].pdf, null); // a draft, no PDF until reviewed
+});
+
+test('remove deletes the PDF too, and clients can be renamed', async () => {
+  const { run } = setup();
+  const made = await run(['create'], JSON.stringify(doc));
+  assert.ok(fs.existsSync(made.json.pdf));
+  await run(['remove', 'AL-2026-001', '--yes']);
+  assert.ok(!fs.existsSync(made.json.pdf));
+  await run(['clients', 'add', 'Old Name, Acme Ltd']);
+  const r = await run(['clients', 'save', 'Old Name, Acme Ltd', '--rename', 'New Name, Acme Ltd']);
+  assert.equal(r.code, 0);
+  assert.ok(r.json.items.some((c) => c.billTo === 'New Name, Acme Ltd'));
+});
+
+test('recurring: add, pause, resume and remove a schedule', async () => {
+  const { run } = setup();
+  await run(['create'], JSON.stringify(doc));
+  const added = await run(['recurring', 'add', 'AL-2026-001', '--every', 'monthly', '--start', '2026-11-01']);
+  assert.equal(added.code, 0);
+  assert.equal(added.json.items.length, 1);
+  const id = added.json.items[0].id;
+  assert.equal((await run(['recurring', 'pause', id])).json.items[0].active, false);
+  assert.equal((await run(['recurring', 'resume', id])).json.items[0].active, true);
+  assert.equal((await run(['recurring', 'remove', id])).code, 2); // needs --yes
+  assert.equal((await run(['recurring', 'remove', id, '--yes'])).json.items.length, 0);
+});

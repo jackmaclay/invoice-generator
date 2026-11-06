@@ -229,17 +229,24 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     }
   }
 
-  function addPayment(ref, p) {
+  // opts.allowOver accepts more than the balance; opts.creditNote also drafts a credit note for the extra.
+  function addPayment(ref, p, opts = {}) {
     const entry = find(ref);
     if (acc.kindOf(entry) !== 'invoice' || entry.voided) throw new Error('Invoice not found');
     const amount = Math.round(Number(p.amount) * 100);
     if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter an amount');
     const credited = creditedFor(entry.number);
-    if (amount > acc.balancePence(entry, credited)) throw new Error('That is more than the balance due');
-    const payments = [...(entry.payments || []), {
-      id: crypto.randomUUID(), date: isISO(p.date) ? p.date : todayISO(), amount, method: METHODS.includes(p.method) ? p.method : 'Other',
-    }];
+    const over = amount - acc.balancePence(entry, credited);
+    if (over > 0 && !opts.allowOver) throw new Error('That is more than the balance due');
+    const date = isISO(p.date) ? p.date : todayISO();
+    const payments = [...(entry.payments || []), { id: crypto.randomUUID(), date, amount, method: METHODS.includes(p.method) ? p.method : 'Other' }];
     history.update(entry.id, { payments, ...acc.settle({ ...entry, payments }, credited, todayISO()) });
+    if (over > 0 && opts.creditNote) {
+      // The extra comes back as a credit note draft, for review and a PDF like a repeating draft.
+      gen.setCurrency(store.load().CURRENCY);
+      const number = gen.nextNumber(`CN${String(entry.number).split('-')[0]}`, Number(date.slice(0, 4)), history.list().map((e) => e.number));
+      history.add(acc.creditDraft(entry, over, number, date));
+    }
   }
 
   function removePayment(ref, paymentId) {
@@ -286,7 +293,12 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     return decorate(history.list().filter((e) => e.id === target.id), history.list())[0];
   }
 
-  const removeEntry = (ref) => { history.remove(find(ref).id); };
+  // Deleting a document also deletes its PDF from the invoices folder.
+  function removeEntry(ref) {
+    const e = find(ref);
+    for (const f of [e.pdf, e.docx]) { if (f && inOutputFolder(f)) { try { fs.unlinkSync(f); } catch { /* already gone */ } } }
+    history.remove(e.id);
+  }
 
   function addClient(billTo, address) {
     if (!String(billTo || '').trim()) throw new Error('Enter a client name');
@@ -360,6 +372,7 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     decorate, runRecurring, find, nextNumber, suggestPrefix, generate, create, edit, setStatus, addPayment, removePayment, setVoid,
     markReminder, reminderEmail, documentEmail, list, show, removeEntry, clearHistory: () => history.clear(),
     clients: { list: () => clients.list(), add: addClient, save: (b, patch) => clients.save(b, patch), remove: (b) => clients.remove(b) },
+    addRecurring,
     recurring: { list: recurringList, add: addRecurring, setActive: (id, on) => recurring.update(id, { active: !!on }), remove: (id) => recurring.remove(id) },
     expenses: { list: expenseList, add: addExpense, remove: (id) => expenses.remove(id), get: (id) => expenses.get(id), receiptPath: (x) => expenses.receiptPath(x) },
     summary, exportCsv, doctor, inOutputFolder, METHODS, CATEGORIES,

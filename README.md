@@ -24,6 +24,7 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 - Save writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.pdf`, then opens the invoice in the sidebar.
 - Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
 - Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
+- Sidebar pages: Overview, Overdue, Expenses, Clients, Repeating (see Accounting). The badges count overdue invoices and repeating drafts waiting for review.
 - Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal) and accent colour, currency (pound, dollar, euro, yen and more), history on or off, open the log folder, version.
 
 ## Command line and AI
@@ -41,11 +42,27 @@ npm run dev:cli -- list                                against the made-up data 
 
 - A document needs only `bill_to`, `project` and `lines`. Number, date, address, rate and terms come from the client and profile. Dates are `YYYY-MM-DD`.
 - Commands: `doctor`, `next`, `list`, `show`, `create`, `edit`, `status`, `pay`, `pay-remove`, `void`, `remind`, `email`, `remove`, `clients [list|add|save|remove]`, `expenses [list|add|remove]`, `recurring [list|add|pause|resume|remove]`, `summary`, `export`.
-- `remove`, `void`, and the `remove` subcommands need `--yes`. Nothing sends email: `email` and `remind` print the text.
+- `remove` (which also deletes the PDF), `void`, and the `remove` subcommands need `--yes`. `pay` refuses more than the balance unless `--allow-over`, and `--credit-note` also drafts a credit note for the extra. Nothing sends email: `email` and `remind` print the text.
 - Documents are named by id, number or the start of an id. `doctor` reports what is set up, never the values; no command prints profile values.
 - `invoice mcp` is an MCP server over stdio with the same commands as `invoice_*` tools: `claude mcp add invoice -- /usr/local/bin/invoice mcp`.
 - The open window refreshes when the command line changes the data (not while a form or settings field is being edited).
 - The logic is in `src/ops.js`, shared by the window and the CLI; the command table is `src/cli.js`, the MCP server `src/mcp.js`. The first run may ask the keychain for access to the profile.
+## Accounting
+
+All local. Nothing leaves the Mac, and bank details stay out of logs and exports.
+
+- Document type: the form makes invoices, quotes and credit notes. Numbers are `AL-2026-001`, `QAL-2026-001`, `CNAL-2026-001`. A number already used is refused. Drafts count when the next number is picked.
+- Payments: record an amount, date and method on an invoice. Part payments give a balance due and a blue "part paid" dot. Paying the balance marks it paid; removing a payment reopens it. The Paid button on the status switch records the remaining balance as a "Marked paid" payment.
+- Quotes: valid for 30 days. Convert to invoice opens the form with the lines filled in and marks the quote converted when the invoice is saved. Quotes never count towards totals.
+- Credit notes: typed with positive numbers, stored as negatives, linked to an invoice number. They reduce that invoice's balance. Issue credit note on an invoice fills the form.
+- Void: keeps the record and leaves it out of every total. Restore undoes it. A sheet asks first, with a tickbox to remove the invoice from history too (the PDF stays on disk). Removing things (history, expense, client, schedule) asks the same way.
+- Overpayment: paying more than the balance asks first, with a tickbox to create a credit note draft for the extra. The credit note is a draft with no PDF until you review and save it.
+- Repeating: Repeat on an invoice, or New repeating invoice on the Repeating page with an existing invoice as the template, sets weekly or monthly. The page is one line per schedule; click a line for details. On each due date (checked when the app loads the invoice list) a draft is made with the next number, up to 12 if the app was closed for a while. Drafts have no PDF until you open them, review, and save. Month-end days are kept (31 January goes to 28 February, then 31 March).
+- Overview: invoiced, received, expenses, profit, outstanding and overdue, by month and by client, for one UK tax year (6 April to 5 April) or all time. Invoiced is sent invoices by invoice date less credit notes; received is payments by date paid; profit is received minus expenses. CSV export of income (invoices, credit notes, payments) and expenses goes to `<Invoices>/_exports/` and opens in Finder.
+- Clients: stored contact email, default rate, payment terms, number prefix, address and notes. Rate and terms apply to new documents for that client.
+- Overdue: lists overdue invoices with balance, days late and reminders sent. Reminders are suggested 1, 8 and 22 days after the due date (friendly, second, final). Copy reminder puts the email on the clipboard; Mark reminder sent logs it. Nothing is sent.
+- Expenses: date, category, description, amount paid, VAT included, optional receipt (PDF or image up to 25 MB, copied to `<data folder>/receipts/`).
+- Not included: VAT returns, bank feeds, payment links, payroll, multiple users.
 
 ## The invoice
 
