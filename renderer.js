@@ -20,30 +20,46 @@ const tail = (v) => (v ? '••••' + String(v).slice(-2) : '');
 const hides = (key) => String(S.values.FORM_HIDE || '').split(',').includes(key);
 const company = (billTo) => String(billTo).split(',').pop().trim();
 
+// Interface text comes from the main process (src/i18n.js) with English filling any gap.
+const t = (key, vars) => String((S.strings && S.strings[key]) ?? key).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? vars[k] : m));
+// Stored dates are English long dates; this only changes how they are shown.
+const shownLong = (text) => {
+  const m = /^(\d{1,2}) ([A-Za-z]+) (\d{4})$/.exec(String(text || '').trim());
+  return m && MONTHS.includes(m[2]) ? t('date_fmt', { d: Number(m[1]), m: t(`month_${MONTHS.indexOf(m[2]) + 1}`), y: m[3] }) : text;
+};
+const label = (kind, key) => t(`${kind}_${key}`);
+
 const S = { view: 'new', id: null, values: {}, keepHistory: true, history: [], clients: [], emails: {}, ephemeral: null, nextTouched: false };
 
 const GROUPS = [
-  ['You', ['NAME', 'ADDRESS', 'EMAIL', 'PHONE']],
-  ['Tax', ['VAT_NUMBER', 'VAT_NOTE']],
-  ['Payment', ['ACCOUNT_NAME', 'ACCOUNT_NUMBER', 'SORT_CODE', 'PAYMENT_TERMS_DAYS', 'DEFAULT_RATE']],
-  ['Wording', ['CLOSING_NOTE']],
+  ['g_you', ['NAME', 'ADDRESS', 'EMAIL', 'PHONE']],
+  ['g_tax', ['VAT_NUMBER', 'VAT_NOTE']],
+  ['g_payment', ['ACCOUNT_NAME', 'ACCOUNT_NUMBER', 'SORT_CODE', 'PAYMENT_TERMS_DAYS', 'DEFAULT_RATE']],
+  ['g_wording', ['CLOSING_NOTE']],
 ];
-const HINTS = { ADDRESS: 'Street, town, postcode', VAT_NOTE: 'VAT not applicable', PAYMENT_TERMS_DAYS: '14', DEFAULT_RATE: '20', CLOSING_NOTE: 'Thanks,' };
+const hint = (k) => ({ PAYMENT_TERMS_DAYS: '14', DEFAULT_RATE: '20' }[k] ?? (S.strings && S.strings[`h_${k}`]) ?? '');
 
 // ---------- the invoice, drawn like the Word template ----------
 // ---------- sidebar ----------
 const find = (id) => S.history.find((e) => e.id === id) || (S.ephemeral && S.ephemeral.id === id ? S.ephemeral : null);
 
+function applyStatic() {
+  document.documentElement.lang = S.lang || 'en';
+  document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
+  $('#toast-x').setAttribute('aria-label', t('dismiss'));
+}
+
 function renderSide() {
+  applyStatic();
   $('#nav-new').classList.toggle('on', S.view === 'new');
   $('#nav-settings').classList.toggle('on', S.view === 'settings');
   const who = (S.values.NAME || '').trim();
-  $('#who').textContent = who || 'Settings';
+  $('#who').textContent = who || t('settings');
   $('#av').textContent = (who[0] || 'S').toUpperCase();
   $('#hist-label').hidden = !S.keepHistory;
   const box = $('#history');
   if (!S.keepHistory) { box.innerHTML = ''; return; }
-  if (!S.history.length) { box.innerHTML = '<div class="empty-h">No invoices yet</div>'; return; }
+  if (!S.history.length) { box.innerHTML = `<div class="empty-h">${t('no_invoices')}</div>`; return; }
   const groups = new Map();
   for (const e of S.history) {
     const key = company(e.billTo);
@@ -66,6 +82,9 @@ async function reload() {
     S.accents = cfg.accents;
     S.fonts = cfg.fonts;
     S.logo = cfg.logo;
+    S.strings = cfg.strings;
+    S.lang = cfg.lang;
+    S.langs = cfg.langs;
     S.styles = cfg.styles;
     S.plainStyles = cfg.plainStyles;
     S.textSizes = cfg.textSizes;
@@ -206,10 +225,10 @@ function wireLineDrop(box) {
 function lineRow(v = {}, after = null) {
   const row = document.createElement('div');
   row.className = 'line';
-  row.innerHTML = `<button class="ico grip" title="Drag to reorder (Option + arrow keys)" aria-label="Reorder line">⠿</button>
-    <input data-k="description" placeholder="Description"><input type="date" data-k="date">
-    <input data-k="hours" inputmode="decimal" placeholder="Hrs"><input data-k="rate" inputmode="decimal" placeholder="Rate">
-    <button class="ico dup" title="Duplicate, next day">⧉</button><button class="ico del" title="Remove">×</button>`;
+  row.innerHTML = `<button class="ico grip" title="${esc(t('reorder'))}" aria-label="${esc(t('reorder_label'))}">⠿</button>
+    <input data-k="description" placeholder="${esc(t('description'))}"><input type="date" data-k="date">
+    <input data-k="hours" inputmode="decimal" placeholder="${esc(t('hrs'))}"><input data-k="rate" inputmode="decimal" placeholder="${esc(t('rate'))}">
+    <button class="ico dup" title="${esc(t('dup_line'))}">⧉</button><button class="ico del" title="${esc(t('remove'))}">×</button>`;
   const set = (k, val) => { row.querySelector(`[data-k=${k}]`).value = val; };
   set('date', v.date || today()); set('description', v.description || ''); set('hours', v.hours || ''); set('rate', v.rate ?? S.values.DEFAULT_RATE ?? '');
   const dup = row.querySelector('.dup');
@@ -268,7 +287,7 @@ function refresh() {
   const total = used.reduce((a, l) => a + (parseFloat(l.hours) || 0) * (parseFloat(l.rate) || 0), 0);
   $('#tot').textContent = gbp(total);
   const terms = S.values.PAYMENT_TERMS_DAYS;
-  $('#sub').textContent = `${hours.toFixed(1)} hours${terms && f.dateISO ? ` · due ${longFromISO(addDays(f.dateISO, Number(terms)))}` : ''}`;
+  $('#sub').textContent = `${t('hours_n', { n: hours.toFixed(1) })}${terms && f.dateISO ? ` · ${t('due_on', { date: shownLong(longFromISO(addDays(f.dateISO, Number(terms)))) })}` : ''}`;
   $('#warn').hidden = !f.lines.some((l) => l.iso && f.dateISO && l.iso > f.dateISO);
   requestPreview(() => api.previewHtml({ data: bodyFrom(f) }), 80);
 }
@@ -289,20 +308,20 @@ async function suggestNumber() {
 function viewNew(prefill = null, editId = null) {
   S.editId = editId;
   const draft = prefill ? null : loadDraft();
-  $('#title').textContent = editId ? 'Edit invoice' : 'New invoice';
+  $('#title').textContent = editId ? t('edit_invoice') : t('new_invoice');
   S.nextTouched = !!((prefill && prefill.number) || (draft && draft.number));
   $('#view').innerHTML = `<div class="cols"><div class="form">
-    <p class="cap">Client</p><div class="g">
-      <div class="fr"><label>Bill to</label><input id="f-bill" list="clients" placeholder="Jane Smith, Acme Ltd" autocomplete="off"></div>
-      <div class="fr"><label>Address</label><textarea id="f-addr" placeholder="Optional"></textarea></div>
-      <div class="fr"><label>Project</label><input id="f-project" placeholder="Website redesign"></div></div>
-    <p class="cap">Invoice</p><div class="g">
-      <div class="fr"><label>Number</label><input id="f-number"></div>
-      <div class="fr"><label>Date</label><input id="f-date" type="date"></div></div>
-    <p class="cap">Work</p><div class="g" id="lines"></div>
-    <button class="link" id="add">Add line</button>
-    <div class="warn" id="warn" hidden>Some work is dated after the invoice date.</div>
-    <div class="bar"><button class="btn primary" id="go">Save</button><span class="note" id="msg"></span>
+    <p class="cap">${t('client')}</p><div class="g">
+      <div class="fr"><label>${t('bill_to')}</label><input id="f-bill" list="clients" placeholder="${esc(t('bill_to_ph'))}" autocomplete="off"></div>
+      <div class="fr"><label>${t('address')}</label><textarea id="f-addr" placeholder="${esc(t('optional'))}"></textarea></div>
+      <div class="fr"><label>${t('project')}</label><input id="f-project" placeholder="${esc(t('project_ph'))}"></div></div>
+    <p class="cap">${t('invoice')}</p><div class="g">
+      <div class="fr"><label>${t('number')}</label><input id="f-number"></div>
+      <div class="fr"><label>${t('date')}</label><input id="f-date" type="date"></div></div>
+    <p class="cap">${t('work')}</p><div class="g" id="lines"></div>
+    <button class="link" id="add">${t('add_line')}</button>
+    <div class="warn" id="warn" hidden>${t('warn_dates')}</div>
+    <div class="bar"><button class="btn primary" id="go">${t('save')}</button><span class="note" id="msg"></span>
       <div class="tot"><div class="note" id="sub"></div><b id="tot"></b></div></div>
   </div><div class="preview" id="preview"></div></div>
   <datalist id="clients">${S.clients.map((c) => `<option value="${esc(c.billTo)}">`).join('')}</datalist>`;
@@ -334,7 +353,7 @@ async function generate() {
   const f = readForm();
   const body = { ...bodyFrom(f), editId: S.editId || undefined };
   const msg = $('#msg');
-  msg.className = 'note'; msg.textContent = 'Generating…';
+  msg.className = 'note'; msg.textContent = t('generating');
   $('#go').disabled = true;
   const res = await api.generate(body);
   $('#go').disabled = false;
@@ -353,33 +372,33 @@ function viewDetail(entry) {
   $('#title').textContent = entry.number;
   const d = entry.data;
   const status = entry.effective || entry.status || 'draft';
-  const segment = ['draft', 'sent', 'paid'].map((s) => `<button data-s="${s}" class="${(entry.status || 'draft') === s ? 'on' : ''}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('');
+  const segment = ['draft', 'sent', 'paid'].map((s) => `<button data-s="${s}" class="${(entry.status || 'draft') === s ? 'on' : ''}">${t(`st_${s}`)}</button>`).join('');
   $('#view').innerHTML = `<div class="cols"><div>
     <h1>${esc(entry.number)}</h1>
     <div class="g">
-      <div class="info"><span>Client</span><span>${esc(entry.billTo)}</span></div>
-      ${entry.project ? `<div class="info"><span>Project</span><span>${esc(entry.project)}</span></div>` : ''}
-      <div class="info"><span>Date</span><span>${esc(entry.date)}</span></div>
-      <div class="info"><span>Total</span><span class="stat">${status !== 'draft' ? `<i class="dot ${status}"></i>` : ''}${esc(entry.total)}</span></div>
-      ${entry.sentAt ? `<div class="info"><span>Sent</span><span>${esc(longFromISO(entry.sentAt))}</span></div>` : ''}
-      ${entry.dueISO ? `<div class="info"><span>Due</span><span class="${status === 'overdue' ? 'od' : ''}">${esc(longFromISO(entry.dueISO))}${status === 'overdue' ? ` · overdue ${daysBetween(entry.dueISO, today())} day${daysBetween(entry.dueISO, today()) === 1 ? '' : 's'}` : ''}</span></div>` : ''}
-      ${entry.paidAt ? `<div class="info"><span>Paid</span><span>${esc(longFromISO(entry.paidAt))}</span></div>` : ''}</div>
-    ${S.history.some((e) => e.id === entry.id) ? `<p class="cap">Status</p><div class="seg" id="seg">${segment}</div>` : ''}
-    <div class="bar"><button class="btn primary" id="copy">Copy email</button><button class="btn" id="pdf">Open PDF</button><button class="btn" id="rev">Show in Finder</button><button class="btn" id="edit">Edit</button><button class="btn" id="dup">Duplicate as new</button></div>
+      <div class="info"><span>${t('client')}</span><span>${esc(entry.billTo)}</span></div>
+      ${entry.project ? `<div class="info"><span>${t('project')}</span><span>${esc(entry.project)}</span></div>` : ''}
+      <div class="info"><span>${t('date')}</span><span>${esc(shownLong(entry.date))}</span></div>
+      <div class="info"><span>${t('total')}</span><span class="stat">${status !== 'draft' ? `<i class="dot ${status}"></i>` : ''}${esc(entry.total)}</span></div>
+      ${entry.sentAt ? `<div class="info"><span>${t('sent')}</span><span>${esc(shownLong(longFromISO(entry.sentAt)))}</span></div>` : ''}
+      ${entry.dueISO ? `<div class="info"><span>${t('due')}</span><span class="${status === 'overdue' ? 'od' : ''}">${esc(shownLong(longFromISO(entry.dueISO)))}${status === 'overdue' ? ` · ${t(daysBetween(entry.dueISO, today()) === 1 ? 'overdue_one' : 'overdue_other', { n: daysBetween(entry.dueISO, today()) })}` : ''}</span></div>` : ''}
+      ${entry.paidAt ? `<div class="info"><span>${t('paid')}</span><span>${esc(shownLong(longFromISO(entry.paidAt)))}</span></div>` : ''}</div>
+    ${S.history.some((e) => e.id === entry.id) ? `<p class="cap">${t('status')}</p><div class="seg" id="seg">${segment}</div>` : ''}
+    <div class="bar"><button class="btn primary" id="copy">${t('copy_email')}</button><button class="btn" id="pdf">${t('open_pdf')}</button><button class="btn" id="rev">${t('show_finder')}</button><button class="btn" id="edit">${t('edit')}</button><button class="btn" id="dup">${t('dup_new')}</button></div>
     <div class="bar"><span class="note" id="msg"></span></div>
-    ${S.history.some((e) => e.id === entry.id) ? '<div class="bar"><button class="btn danger" id="del">Remove from history</button></div>' : ''}
+    ${S.history.some((e) => e.id === entry.id) ? `<div class="bar"><button class="btn danger" id="del">${t('remove_history')}</button></div>` : ''}
   </div><div class="preview" id="preview"></div></div>`;
   if (entry.pdf) requestPreview(() => api.previewPdf(entry.pdf), 0);
   else requestPreview(() => api.previewHtml({ data: d, config: null }), 0);
   const msg = $('#msg');
-  $('#pdf').onclick = async () => { const r = await api.openFile(entry.pdf); if (!r.ok) { msg.className = 'note err'; msg.textContent = 'The PDF has moved or been deleted.'; } };
+  $('#pdf').onclick = async () => { const r = await api.openFile(entry.pdf); if (!r.ok) { msg.className = 'note err'; msg.textContent = t('pdf_moved'); } };
   $('#rev').onclick = () => api.reveal(entry.pdf || entry.docx);
   $('#copy').onclick = async () => {
     let email = S.emails[entry.id];
     if (!email) { const r = await api.entryEmail(entry.id); if (!r.ok) { msg.className = 'note err'; msg.textContent = r.error; return; } email = r.email; }
     const r = await api.copyEmail(email);
     msg.className = r.ok ? 'note ok' : 'note err';
-    msg.textContent = r.ok ? `Copied. Subject: ${email.subject}` : r.error;
+    msg.textContent = r.ok ? t('copied_subject', { subject: email.subject }) : r.error;
   };
   $('#dup').onclick = () => viewNew({
     billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '',
@@ -393,7 +412,7 @@ function viewDetail(entry) {
   if (seg) seg.querySelectorAll('button').forEach((b) => { b.onclick = async () => { await api.updateEntry(entry.id, { status: b.dataset.s }); await reload(); go('detail', entry.id); }; });
   const del = $('#del');
   if (del) del.onclick = async () => {
-    if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Click again to remove'; return; }
+    if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = t('click_remove'); return; }
     await api.removeEntry(entry.id); await reload(); go('new');
   };
 }
@@ -417,29 +436,30 @@ function settingsPreview() {
 }
 
 function viewSettings() {
-  $('#title').textContent = 'Settings';
+  $('#title').textContent = t('settings');
   const by = Object.fromEntries((S.fields || []).map((f) => [f.key, f]));
-  const row = (k) => `<div class="fr"><label>${esc(by[k].label)}</label><input data-key="${k}" autocomplete="off" placeholder="${esc(HINTS[k] || '')}"></div>`;
+  const row = (k) => `<div class="fr"><label>${esc(t(`f_${k}`))}</label><input data-key="${k}" autocomplete="off" placeholder="${esc(hint(k))}"></div>`;
   $('#view').innerHTML = `<div class="cols"><div>
-    ${GROUPS.map(([title, keys]) => `<p class="cap">${title}</p><div class="g">${keys.map(row).join('')}</div>`).join('')}
-    <p class="cap">Invoice form</p><div class="g">
-      <div class="fr"><label>Client address</label><button class="sw" id="show-address" role="switch"></button></div>
-      <div class="fr"><label>Project</label><button class="sw" id="show-project" role="switch"></button></div></div>
-    <p class="cap">App</p><div class="g">
-      <div class="fr"><label>Appearance</label><div class="seg icons end" id="appearance">
-        ${[['system', ICON_MONITOR], ['light', ICON_SUN], ['dark', ICON_MOON]].map(([a, svg]) => `<button data-a="${a}" title="${a[0].toUpperCase() + a.slice(1)}" aria-label="${a}">${svg}</button>`).join('')}</div></div>
-      <div class="fr"><label>Invoice style</label><select id="style">${(S.styles || []).map((a) => `<option value="${a}">${a[0].toUpperCase() + a.slice(1)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Logo</label><div class="logo-pick end"><img class="logo-thumb" id="logo-img" alt="" title="Change logo" hidden>
-        <button class="link" id="logo-choose">Choose…</button><button class="link" id="logo-clear" hidden>Remove</button></div></div>
-      <div class="fr"><label>Accent colour</label><div class="swatches" id="accent">
+    ${GROUPS.map(([title, keys]) => `<p class="cap">${t(title)}</p><div class="g">${keys.map(row).join('')}</div>`).join('')}
+    <p class="cap">${t('g_form')}</p><div class="g">
+      <div class="fr"><label>${t('show_address')}</label><button class="sw" id="show-address" role="switch"></button></div>
+      <div class="fr"><label>${t('project')}</label><button class="sw" id="show-project" role="switch"></button></div></div>
+    <p class="cap">${t('g_app')}</p><div class="g">
+      <div class="fr"><label>${t('appearance')}</label><div class="seg icons end" id="appearance">
+        ${[['system', ICON_MONITOR], ['light', ICON_SUN], ['dark', ICON_MOON]].map(([a, svg]) => `<button data-a="${a}" title="${esc(t(`ap_${a}`))}" aria-label="${esc(t(`ap_${a}`))}">${svg}</button>`).join('')}</div></div>
+      <div class="fr"><label>${t('invoice_style')}</label><select id="style">${(S.styles || []).map((a) => `<option value="${a}">${t(`style_${a}`)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('logo')}</label><div class="logo-pick end"><img class="logo-thumb" id="logo-img" alt="" title="${esc(t('change_logo'))}" hidden>
+        <button class="link" id="logo-choose">${t('choose')}</button><button class="link" id="logo-clear" hidden>${t('remove')}</button></div></div>
+      <div class="fr"><label>${t('accent')}</label><div class="swatches" id="accent">
         ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(a.name)}" style="background:#${a.hex}"></button>`).join('')}</div></div>
-      <div class="fr"><label>Text size</label><select id="size">${(S.textSizes || []).map((a) => `<option value="${a}">${a[0].toUpperCase() + a.slice(1)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Font</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Currency</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Keep invoice history</label><button class="sw" id="keep" role="switch"></button></div>
-      <div class="fr"><label>Log files</label><button class="link end" id="logs">Open folder</button></div>
-      <div class="fr"><label>Version</label><span class="end dim">${esc(S.version || '')}</span></div>
-      <div class="fr"><label>History</label><button class="link end" id="clear">Clear history</button></div></div>
+      <div class="fr"><label>${t('text_size')}</label><select id="size">${(S.textSizes || []).map((a) => `<option value="${a}">${t(`size_${a}`)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('font')}</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.name ? f.label : t('font_match'))}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('language')}</label><select id="language">${(S.langs || []).map((l) => `<option value="${l.code}">${esc(l.name)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('currency')}</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('keep_history')}</label><button class="sw" id="keep" role="switch"></button></div>
+      <div class="fr"><label>${t('log_files')}</label><button class="link end" id="logs">${t('open_folder')}</button></div>
+      <div class="fr"><label>${t('version')}</label><span class="end dim">${esc(S.version || '')}</span></div>
+      <div class="fr"><label>${t('history')}</label><button class="link end" id="clear">${t('clear_history')}</button></div></div>
     <div class="bar"><span class="note" id="msg"></span></div>
   </div><div class="preview" id="preview"></div></div>`;
   for (const k of Object.keys(by)) {
@@ -484,6 +504,11 @@ function viewSettings() {
   $('#style').onchange = () => { style = $('#style').value; paint(); settingsPreview(); S.queueSave(0); };
   $('#font').value = S.values.FONT || '';
   $('#font').onchange = settingsPreview;
+  $('#language').value = S.lang || 'en';
+  $('#language').onchange = async () => {
+    await api.saveConfig({ ...S.collect(), LANGUAGE: $('#language').value });
+    await reload(); renderSide(); viewSettings();
+  };
   $('#size').value = S.values.TEXT_SIZE || 'medium';
   $('#size').onchange = () => { settingsPreview(); S.queueSave(0); };
   $('#accent').querySelectorAll('button').forEach((b) => { b.onclick = () => { accent = b.dataset.a; paint(); settingsPreview(); S.queueSave(0); }; });
@@ -491,16 +516,16 @@ function viewSettings() {
   const msg = $('#msg');
   const clear = $('#clear');
   clear.onclick = async () => {
-    if (clear.dataset.armed !== '1') { clear.dataset.armed = '1'; clear.textContent = 'Click again to clear'; return; }
-    await api.clearHistory(); await reload(); renderSide(); clear.dataset.armed = ''; clear.textContent = 'Clear history';
-    msg.className = 'note ok'; msg.textContent = 'History cleared';
+    if (clear.dataset.armed !== '1') { clear.dataset.armed = '1'; clear.textContent = t('click_clear'); return; }
+    await api.clearHistory(); await reload(); renderSide(); clear.dataset.armed = ''; clear.textContent = t('clear_history');
+    msg.className = 'note ok'; msg.textContent = t('history_cleared');
   };
   S.collect = () => {
     const values = {};
     document.querySelectorAll('input[data-key]').forEach((el) => { values[el.dataset.key] = el.value; });
     values.APPEARANCE = appearance;
     values.CURRENCY = $('#currency').value;
-    values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value; values.TEXT_SIZE = $('#size').value;
+    values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value; values.TEXT_SIZE = $('#size').value; values.LANGUAGE = $('#language').value;
     values.KEEP_HISTORY = keep ? 'on' : 'off';
     values.LOGO = S.values.LOGO || '';
     values.FORM_HIDE = [...hiddenNow].join(',');
@@ -518,7 +543,7 @@ function viewSettings() {
       if (!r.ok) { if (m) { m.className = 'note err'; m.textContent = r.error; } return; }
       await reload(); renderSide();
       const m2 = $('#msg');
-      if (m2) { m2.className = 'note ok'; m2.textContent = 'Saved'; clearTimeout(fade); fade = setTimeout(() => { const n = $('#msg'); if (n && n.textContent === 'Saved') n.textContent = ''; }, 1500); }
+      if (m2) { m2.className = 'note ok'; m2.textContent = t('saved'); clearTimeout(fade); fade = setTimeout(() => { const n = $('#msg'); if (n && n.textContent === t('saved')) n.textContent = ''; }, 1500); }
     });
   };
   const queue = (delay) => { clearTimeout(timer); timer = setTimeout(() => { timer = null; persist(); }, delay); };

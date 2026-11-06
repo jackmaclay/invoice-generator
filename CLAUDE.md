@@ -17,3 +17,4 @@ Mac invoice app (Electron). See `README.md` for usage and data locations.
 - Preview: `preview:html` returns `invoiceHTML(data, config)` for the iframe; `preview:pdf` shows a saved PDF through Quick Look. Save prints the same HTML with `src/pdf.js`. No LibreOffice or Word.
 - `npm run dev` runs the app from source on scratch data in `.dev/` (`INVOICE_DEV=1`: no keychain, UI reloads on save). Prefer it over rebuilding while iterating.
 - `src/updates.js` watches the installed app's files and `main.js` sends `update:ready`, which shows the Restart toast. After a rebuild or hotfix, tell Jack to press Restart on the toast instead of quitting by hand.
+- Languages: all UI and invoice text goes through `t()` (renderer, strings sent by `config:get`) or `translator()` (`src/i18n.js`). A new string needs a key in all four languages; `npm test` checks. Emails and reminders in `generator.js` are English only.

@@ -11,9 +11,9 @@
 <aside class="side">
   <div class="side-top"></div>
   <nav class="menu">
-    <button class="nav" id="nav-new"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>New invoice</button>
+    <button class="nav" id="nav-new"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span data-t="new_invoice">New invoice</span></button>
   </nav>
-  <div class="label" id="hist-label">Invoices</div>
+  <div class="label" id="hist-label" data-t="invoices">Invoices</div>
   <div class="hist" id="history"></div>
   <footer class="foot">
     <button class="me" id="nav-settings"><span class="av" id="av"></span><span class="who" id="who">Settings</span>
@@ -24,7 +24,7 @@
   <header class="top"><span id="title">New invoice</span></header>
   <div class="scroll" id="view"></div>
 </main>
-<div class="toast" id="toast" hidden><span>Update available</span><button class="btn primary" id="toast-go">Restart</button><button class="toast-x" id="toast-x" aria-label="Dismiss">×</button></div>
+<div class="toast" id="toast" hidden><span data-t="update_available">Update available</span><button class="btn primary" id="toast-go" data-t="restart">Restart</button><button class="toast-x" id="toast-x" aria-label="Dismiss">×</button></div>
 <script src="renderer.js"></script>
 </body>
 </html>

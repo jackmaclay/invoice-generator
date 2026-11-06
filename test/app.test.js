@@ -260,3 +260,34 @@ test('bold and compact styles, text size and the closing line change the invoice
   assert.match(cfg.validate({ TEXT_SIZE: 'huge' }), /text size/i);
   assert.match(cfg.validate({ CLOSING_NOTE: 'x'.repeat(81) }), /80/);
 });
+
+test('languages: every language covers every English key, with the same placeholders', () => {
+  const i18n = require('../src/i18n');
+  const en = i18n.DICTS.en;
+  for (const { code } of i18n.LANGUAGES) {
+    const dict = i18n.DICTS[code];
+    for (const key of Object.keys(en)) {
+      assert.ok(typeof dict[key] === 'string' && dict[key] !== '', `${code} is missing ${key}`);
+      assert.deepEqual((dict[key].match(/\{\w+\}/g) || []).sort(), (en[key].match(/\{\w+\}/g) || []).sort(), `${code} ${key} placeholders`);
+    }
+    assert.deepEqual(Object.keys(dict).filter((k) => !(k in en)), [], `${code} has keys English lacks`);
+  }
+  assert.equal(i18n.translator('xx')('save'), 'Save');
+  assert.equal(i18n.translator('de')('hours_n', { n: 3 }), '3 Stunden');
+});
+
+test('languages: dates are shown in the chosen language but stored in English, and the invoice follows the setting', () => {
+  const i18n = require('../src/i18n');
+  const { invoiceHTML } = require('../src/invoice');
+  assert.equal(i18n.localLong('6 November 2026', 'es'), '6 de noviembre de 2026');
+  assert.equal(i18n.localLong('6 November 2026', 'de'), '6. November 2026');
+  assert.equal(i18n.localLong('1 March 2026', 'fr'), '1 mars 2026');
+  assert.equal(i18n.localLong('not a date', 'fr'), 'not a date');
+  const fr = invoiceHTML(data(), { ...profile(), LANGUAGE: 'fr' });
+  assert.ok(fr.includes('FACTURE') && fr.includes('Date de facture :') && fr.includes('5 novembre 2026') && fr.includes('Échéance de paiement :'));
+  assert.ok(fr.includes('19 novembre 2026 (14 jours)') && fr.includes('lang="fr"'));
+  assert.ok(invoiceHTML({ ...data(), kind: 'quote' }, { ...profile(), LANGUAGE: 'es' }).includes('PRESUPUESTO'));
+  assert.ok(invoiceHTML(data(), profile()).includes('INVOICE'));
+  assert.equal(cfg.validate({ LANGUAGE: 'de' }), null);
+  assert.match(cfg.validate({ LANGUAGE: 'xx' }), /language/i);
+});

@@ -31,6 +31,7 @@ const FONTS = [
 ];
 
 // Form fields that can be switched off in Settings. The key is what FORM_HIDE stores.
+const { LANGUAGES } = require('./i18n');
 const OPTIONAL_FIELDS = ['address', 'project'];
 const LOGO_FILE = /^logo\.(png|jpe?g|svg)$/;
 
@@ -54,6 +55,7 @@ const FIELDS = [
   { key: 'FONT', label: 'Font', sensitive: false, options: FONTS.map((f) => f.name) },
   { key: 'LOGO', label: 'Logo', sensitive: false },
   { key: 'FORM_HIDE', label: 'Hidden form fields', sensitive: false },
+  { key: 'LANGUAGE', label: 'Language', sensitive: false, options: LANGUAGES.map((l) => l.code) },
   { key: 'KEEP_HISTORY', label: 'Keep invoice history', sensitive: false, toggle: true },
   { key: 'APPEARANCE', label: 'Appearance', sensitive: false, options: ['system', 'light', 'dark'] },
 ];
@@ -150,6 +152,7 @@ function validate(values) {
   if (values.TEXT_SIZE && !TEXT_SIZES.includes(values.TEXT_SIZE)) return 'Unknown text size';
   if (values.CLOSING_NOTE && values.CLOSING_NOTE.length > 80) return 'The closing line must be 80 characters or fewer';
   if (values.FONT && !FONTS.some((f) => f.name === values.FONT)) return 'Unknown font';
+  if (values.LANGUAGE && !LANGUAGES.some((l) => l.code === values.LANGUAGE)) return 'Unknown language';
   if (values.LOGO && !LOGO_FILE.test(values.LOGO)) return 'Unknown logo file';
   if (values.FORM_HIDE && !String(values.FORM_HIDE).split(',').every((k) => OPTIONAL_FIELDS.includes(k))) return 'Unknown form field';
   return null;

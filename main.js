@@ -10,6 +10,7 @@ const { createClients } = require('./src/clients');
 const { effectiveStatus } = require('./src/status');
 const preview = require('./src/preview');
 const invoice = require('./src/invoice');
+const i18n = require('./src/i18n');
 const { watchForUpdate } = require('./src/updates');
 const { htmlToPdf } = require('./src/pdf');
 
@@ -151,6 +152,9 @@ function registerHandlers() {
       accents: cfg.ACCENTS,
       fonts: cfg.FONTS,
       logo: logoData(values),
+      lang: i18n.known(values.LANGUAGE),
+      langs: i18n.LANGUAGES,
+      strings: i18n.strings(values.LANGUAGE),
       styles: cfg.STYLES,
       plainStyles: cfg.PLAIN_STYLES,
       textSizes: cfg.TEXT_SIZES,

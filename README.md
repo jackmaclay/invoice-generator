@@ -24,12 +24,16 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 - Save writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.pdf`, then opens the invoice in the sidebar.
 - Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
 - Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
-- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal, bold, compact), accent colour, text size (small, medium, large), a closing line (up to 80 characters, replaces "Thanks,"), currency (pound, dollar, euro, yen and more), a logo (PNG, JPG or SVG under 2 MB, shown top right on the invoice), switches to hide the client address or project from the form, history on or off, open the log folder, version. A hidden project is left off the invoice and the emails.
+- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal, bold, compact), accent colour, text size (small, medium, large), a closing line (up to 80 characters, replaces "Thanks,"), currency (pound, dollar, euro, yen and more), language (English, Spanish, French, German), a logo (PNG, JPG or SVG under 2 MB, shown top right on the invoice), switches to hide the client address or project from the form, history on or off, open the log folder, version. A hidden project is left off the invoice and the emails.
 
 ## The invoice
 
 `src/invoice.js` builds one HTML document from the form and Settings. The window shows that HTML as the live preview, and the saved PDF is the same HTML printed by Electron (`src/pdf.js`, A4), so the two cannot differ. A saved invoice's page shows its PDF. Half-typed lines never break the preview. A line with an amount and no hours or rate is a flat fee. A long invoice runs onto more pages in the PDF; the preview shows it as one tall page.
 
+
+## Languages
+
+The Language setting changes the interface and the wording on the invoice, quote and credit note (labels, headings, dates such as `6 de noviembre de 2026`). Emails, reminders and the Copy email text stay in English. Dates are stored in English and only displayed translated, so changing language never touches saved invoices. Strings live in `src/i18n.js`; English is the source and any missing key falls back to it. A test fails if a language lacks a key.
 
 ## Where data lives
 

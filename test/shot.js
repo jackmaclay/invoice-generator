@@ -98,6 +98,23 @@ app.whenReady().then(async () => {
   await run(`document.querySelector('#history .row').click()`);
   await shot('7-detail-dark');
 
+  // Other languages: the interface and the invoice follow the Language setting.
+  for (const lang of ['de', 'es']) {
+    await run(`document.getElementById('nav-settings').click()`);
+    await sleep(400);
+    await run(`(() => { const el = document.getElementById('language'); el.value = '${lang}'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(1200);
+    await shot(`8-${lang}-settings`);
+    await run(`document.getElementById('nav-new').click()`);
+    await shot(`8-${lang}-new`);
+    await run(`document.querySelector('#history .row').click()`);
+    await shot(`8-${lang}-detail`);
+  }
+  await run(`document.getElementById('nav-settings').click()`);
+  await sleep(400);
+  await run(`(() => { const el = document.getElementById('language'); el.value = 'en'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await sleep(800);
+
   const files = fs.readdirSync(path.join(out, 'invoices'), { recursive: true }).map(String);
   log.push('files: ' + files.join(', '));
   fs.writeFileSync(path.join(out, 'log.txt'), log.concat(rlog).join('\n'));

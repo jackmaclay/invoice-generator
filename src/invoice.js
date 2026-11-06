@@ -1,5 +1,6 @@
 'use strict';
 const gen = require('./generator');
+const { translator, localLong } = require('./i18n');
 const { ACCENTS, FONTS, STYLES, TEXT_SIZES, PLAIN_STYLES } = require('./config');
 
 // The invoice itself. The window shows this HTML, and the saved PDF is this same HTML printed by Electron,
@@ -70,16 +71,12 @@ ${style === 'classic' ? `.work th, .work td { border: .6pt solid #111; padding: 
 .faint { color: #aaa; }
 `;
 
-const LABELS = {
-  invoice: { title: 'INVOICE', number: 'Invoice number:', date: 'Invoice date:', total: 'Total due', blank: '[Invoice number]' },
-  quote: { title: 'QUOTE', number: 'Quote number:', date: 'Quote date:', total: 'Total', blank: '[Quote number]' },
-  credit: { title: 'CREDIT NOTE', number: 'Credit note number:', date: 'Credit note date:', total: 'Total credit', blank: '[Credit note number]' },
-};
-
 function invoiceHTML(data, config = {}) {
   gen.setCurrency(config.CURRENCY);
   const kind = gen.KINDS.includes(data.kind) ? data.kind : 'invoice';
-  const L = LABELS[kind];
+  const t = translator(config.LANGUAGE);
+  const ld = (text) => localLong(text, config.LANGUAGE);
+  const L = { title: t(`d_${kind}`), number: t(`d_${kind}_number`), date: t(`d_${kind}_date`), total: t(`d_${kind}_total`), blank: t(`d_${kind}_blank`) };
   const hidden = String(config.FORM_HIDE || '').split(',');
   const style = STYLES.includes(config.STYLE) ? config.STYLE : 'classic';
   const size = TEXT_SIZES.includes(config.TEXT_SIZE) ? config.TEXT_SIZE : 'medium';
@@ -89,34 +86,37 @@ function invoiceHTML(data, config = {}) {
   const contact = [
     config.ADDRESS,
     [config.EMAIL, config.PHONE].filter(Boolean).join(' · '),
-    config.VAT_NUMBER ? `VAT number: ${config.VAT_NUMBER}` : config.VAT_NOTE,
+    config.VAT_NUMBER ? `${t('d_vat')} ${config.VAT_NUMBER}` : config.VAT_NOTE,
   ].flatMap(lines);
   const billTo = [data.bill_to, ...lines(data.bill_to_address)].filter(Boolean);
   const extras = gen.paymentExtras({ number: data.number || '', date: data.date || '', terms: data.terms }, config);
-  const reference = data.number ? extras : extras.filter(([l]) => l !== 'Payment reference:');
-  const pay = [['Account name:', config.ACCOUNT_NAME], ['Account number:', config.ACCOUNT_NUMBER], ['Sort code:', config.SORT_CODE], ...reference]
+  // paymentExtras speaks English; the label and the "(14 days)" tail are translated here.
+  const dueText = (v) => { const m = /^(.*) \((\d+) days\)$/.exec(v); return m ? `${ld(m[1])} (${t('d_days', { n: m[2] })})` : v; };
+  const reference = (data.number ? extras : extras.filter(([l]) => l !== 'Payment reference:'))
+    .map(([l, v]) => (l === 'Payment due:' ? [t('d_pay_due'), dueText(v)] : [t('d_pay_ref'), v]));
+  const pay = [[t('d_acct_name'), config.ACCOUNT_NAME], [t('d_acct_num'), config.ACCOUNT_NUMBER], [t('d_sort'), config.SORT_CODE], ...reference]
     .filter(([, v]) => v);
   const first = String(config.NAME || '').split(' ')[0];
   const body = rows.length ? rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.description)}</td><td class="n">${esc(r.hours)}</td><td class="n">${esc(r.rate)}</td><td class="n">${esc(r.amount)}</td></tr>`).join('')
-    : `<tr><td class="faint">DD/MM/YYYY</td><td class="faint">Description of work</td><td class="faint n">0.0</td><td class="faint n">${esc(gen.money(0))}</td><td class="faint n">${esc(gen.money(0))}</td></tr>`;
+    : `<tr><td class="faint">DD/MM/YYYY</td><td class="faint">${esc(t('d_ph_desc'))}</td><td class="faint n">0.0</td><td class="faint n">${esc(gen.money(0))}</td><td class="faint n">${esc(gen.money(0))}</td></tr>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || L.title)}</title><style>${CSS(style, accent, config.FONT, size)}</style></head><body><div class="page">
+  return `<!doctype html><html lang="${esc(config.LANGUAGE || 'en')}"><head><meta charset="utf-8"><title>${esc(data.number || L.title)}</title><style>${CSS(style, accent, config.FONT, size)}</style></head><body><div class="page">
 <div class="head"><h1>${L.title}</h1>${config.LOGO_DATA ? `<img class="logo" alt="" src="${esc(config.LOGO_DATA)}">` : ''}</div>
 <div class="nm"><div>${esc(config.NAME) || '&nbsp;'}</div>${contact.map((c) => `<div>${esc(c)}</div>`).join('')}</div>
 <table class="meta">
 <tr><td>${L.number}</td><td>${data.number ? esc(data.number) : `<span class="faint">${L.blank}</span>`}</td></tr>
-<tr><td>${L.date}</td><td>${esc(data.date)}</td></tr>${kind === 'quote' && gen.validUntil(data) ? `
-<tr><td>Valid until:</td><td>${esc(gen.validUntil(data))}</td></tr>` : ''}${kind === 'credit' && data.credit_for ? `
-<tr><td>Credit for invoice:</td><td>${esc(data.credit_for)}</td></tr>` : ''}
-<tr><td>Bill to:</td><td>${billTo.length ? billTo.map(esc).join('<br>') : '<span class="faint">[Client contact, Client company]</span>'}</td></tr>
-${hidden.includes('project') ? '' : `<tr><td>Project:</td><td>${data.project ? esc(data.project) : '<span class="faint">[Project name]</span>'}</td></tr>`}
+<tr><td>${L.date}</td><td>${esc(ld(data.date))}</td></tr>${kind === 'quote' && gen.validUntil(data) ? `
+<tr><td>${t('d_valid')}</td><td>${esc(ld(gen.validUntil(data)))}</td></tr>` : ''}${kind === 'credit' && data.credit_for ? `
+<tr><td>${t('d_credit_for')}</td><td>${esc(data.credit_for)}</td></tr>` : ''}
+<tr><td>${t('d_bill_to')}</td><td>${billTo.length ? billTo.map(esc).join('<br>') : `<span class="faint">${esc(t('d_ph_client'))}</span>`}</td></tr>
+${hidden.includes('project') ? '' : `<tr><td>${t('d_project')}</td><td>${data.project ? esc(data.project) : `<span class="faint">${esc(t('d_ph_project'))}</span>`}</td></tr>`}
 </table>
-<h2>Work performed</h2>
-<table class="work"><thead><tr><th>Date</th><th>Description</th><th class="n">Hours</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${body}</tbody></table>
-<table class="tt"><tr><td>Total hours</td><td>${hours.toFixed(1)}</td></tr><tr class="due"><td>${L.total}</td><td>${esc(gen.money(total))}</td></tr></table>
-${kind === 'invoice' ? `<h2>Payment details</h2>
+<h2>${t('d_work')}</h2>
+<table class="work"><thead><tr><th>${t('d_col_date')}</th><th>${t('d_col_desc')}</th><th class="n">${t('d_col_hours')}</th><th class="n">${t('d_col_rate')}</th><th class="n">${t('d_col_amount')}</th></tr></thead><tbody>${body}</tbody></table>
+<table class="tt"><tr><td>${t('d_total_hours')}</td><td>${hours.toFixed(1)}</td></tr><tr class="due"><td>${L.total}</td><td>${esc(gen.money(total))}</td></tr></table>
+${kind === 'invoice' ? `<h2>${t('d_pay')}</h2>
 <table class="pay">${pay.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table>` : ''}
-<div class="thanks">${esc(String(config.CLOSING_NOTE || '').trim() || 'Thanks,')}<br>${esc(first)}</div>
+<div class="thanks">${esc(String(config.CLOSING_NOTE || '').trim() || t('d_thanks'))}<br>${esc(first)}</div>
 </div></body></html>`;
 }
 
