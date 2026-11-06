@@ -56,6 +56,9 @@ const FIELDS = [
   { key: 'LOGO', label: 'Logo', sensitive: false },
   { key: 'FORM_HIDE', label: 'Hidden form fields', sensitive: false },
   { key: 'LANGUAGE', label: 'Language', sensitive: false, options: LANGUAGES.map((l) => l.code) },
+  { key: 'REMINDER_1', label: 'First reminder', sensitive: false },
+  { key: 'REMINDER_2', label: 'Second reminder', sensitive: false },
+  { key: 'REMINDER_3', label: 'Final reminder', sensitive: false },
   { key: 'KEEP_HISTORY', label: 'Keep invoice history', sensitive: false, toggle: true },
   { key: 'APPEARANCE', label: 'Appearance', sensitive: false, options: ['system', 'light', 'dark'] },
 ];

@@ -50,4 +50,20 @@ function settle(entry, credited, today) {
   return {};
 }
 
-module.exports = { kindOf, totalPence, paymentsOf, paidPence, balancePence, creditsByNumber, settle, isoFromLong };
+// A credit note draft (no PDF yet) for money received beyond an invoice's balance.
+function creditDraft(entry, excessPence, number, dateISO) {
+  const d = entry.data;
+  const [y, m, day] = dateISO.split('-');
+  const data = {
+    kind: 'credit', credit_for: entry.number, number, date: gen.longDate(new Date(`${dateISO}T12:00:00`)), bill_to: d.bill_to,
+    bill_to_address: d.bill_to_address || '', project: d.project,
+    lines: [{ date: `${day}/${m}/${y}`, description: `Overpayment on ${entry.number}`, hours: '1', rate: String(-excessPence / 100) }],
+  };
+  const { total } = gen.buildLines(data.lines);
+  return {
+    id: require('crypto').randomUUID(), createdAt: new Date().toISOString(), kind: 'credit', number, billTo: entry.billTo, project: entry.project,
+    date: data.date, total: gen.money(total), totalPence: total, dueISO: '', status: 'draft', docx: null, pdf: null, data,
+  };
+}
+
+module.exports = { creditDraft, kindOf, totalPence, paymentsOf, paidPence, balancePence, creditsByNumber, settle, isoFromLong };
