@@ -51,7 +51,7 @@ All local. Nothing leaves the Mac, and bank details stay out of logs and exports
 
 ## Languages
 
-The Language setting changes the interface and the wording on the invoice, quote and credit note (labels, headings, dates such as `6 de noviembre de 2026`). Emails, reminders and the Copy email text stay in English. Dates are stored in English and only displayed translated, so changing language never touches saved invoices. Strings live in `src/i18n.js`; English is the source and any missing key falls back to it. A test fails if a language lacks a key.
+The Language setting changes the interface and the wording on the invoice, quote and credit note (labels, headings, dates such as `6 de noviembre de 2026`). The new invoice form, a saved document's page and Settings are translated. Overview, Overdue, Expenses, Clients, Repeating and the reminder editor are still English, as are emails, reminders and the Copy email text. Dates are stored in English and only displayed translated, so changing language never touches saved invoices. Strings live in `src/i18n.js`; English is the source and any missing key falls back to it. A test fails if a language lacks a key.
 
 ## Where data lives
 

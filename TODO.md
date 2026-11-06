@@ -58,3 +58,5 @@ Still to build, and they need `accounting-ui` merged first because they sit on i
 Merging these with `accounting-ui` will conflict in `renderer.js`, `app.css`, `src/invoice.js`, `src/config.js` and the tests. Resolve when the second of the two lands.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
+
+- Translations: translate the Overview, Overdue, Expenses, Clients and Repeating pages and the reminder editor (`renderer.js`, `PAGES`); they still read English in other languages.
