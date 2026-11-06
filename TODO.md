@@ -6,7 +6,7 @@ Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 - Email: only Copy email exists. Talk through Gmail compose and Mail options and pick.
 - Sidebar: floating panel now (options page 3B). Jack may switch to the icon rail (3C).
 - Data folder: history and clients are in `<Invoices>/_app-data`. Move to the app's own folder later via `dataDir()` in `main.js`.
-- Distribution: only an Apple Development certificate is installed, so builds run on this Mac only. Hardened runtime is on and the build script signs and notarises when a Developer ID Application certificate and the `APPLE_*` variables exist; steps are in the README Signing section. Waiting on Jack to create the certificate in Xcode.
+- Release v1.0.0: the Developer ID Application certificate is installed (team N3TQLP6JGY) and a notarised, stapled app was built once. Still to do: make a new app-specific password (Apple limited verification codes, try again later), revoke the old one, then in `/Users/jackm/Coding/Apps/Computer/invoice-release` run `npm run build` with `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD` exported. This rebuild adds a signed dmg and the bundle ID `dev.jdmm.invoice`. Check the app and the dmg with `spctl`, then tag `v1.0.0` and push `main` with the tag. Commits `a227348`, `18e3200` and `059ed29` on `main` are not pushed yet.
 - Unchecked: the glass sidebar in the running app (screenshots don't capture vibrancy), Copy email pasted into Gmail, and the PDF opening from a past-invoice page.
 
 ## Accounting features (scope, not started)

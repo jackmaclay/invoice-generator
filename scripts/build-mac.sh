@@ -18,7 +18,10 @@ if [ -z "$line" ]; then
   echo "No signing certificate in the keychain. Create one in Xcode under Settings, Accounts, Manage Certificates." >&2
   exit 1
 fi
-export CSC_NAME="$(printf '%s\n' "$line" | sed -E 's/.*"(.*)".*/\1/')"
+CSC_NAME="$(printf '%s\n' "$line" | sed -E 's/.*"(.*)".*/\1/')"
+# electron-builder rejects the "Developer ID Application: " prefix and picks the certificate itself.
+CSC_NAME="${CSC_NAME#Developer ID Application: }"
+export CSC_NAME
 echo "Signing with a $kind certificate"
 if [ "$kind" != "Developer ID Application" ]; then
   echo "Note: this build runs on this Mac only. Sharing it needs a Developer ID Application certificate and notarisation."
