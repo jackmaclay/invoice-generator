@@ -6,7 +6,7 @@ Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 - Email: only Copy email exists. Talk through Gmail compose and Mail options and pick.
 - Sidebar: floating panel now (options page 3B). Jack may switch to the icon rail (3C).
 - Data folder: history and clients are in `<Invoices>/_app-data`. Move to the app's own folder later via `dataDir()` in `main.js`.
-- Distribution: only an Apple Development certificate is installed, so builds run on this Mac only. Hardened runtime is on and the build script signs and notarises when a Developer ID Application certificate and the `APPLE_*` variables exist; steps are in the README Signing section. Waiting on Jack to create the certificate in Xcode.
+- Release v1.0.0: the Developer ID Application certificate is installed (team N3TQLP6JGY) and a notarised, stapled app was built once. Still to do: make a new app-specific password (Apple limited verification codes, try again later), revoke the old one, then in `/Users/jackm/Coding/Apps/Computer/invoice-release` run `npm run build` with `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD` exported. This rebuild adds a signed dmg and the bundle ID `dev.jdmm.invoice`. Check the app and the dmg with `spctl`, then tag `v1.0.0` and push `main` with the tag. Commits `a227348`, `18e3200` and `059ed29` on `main` are not pushed yet.
 - Marketing: ideas in `docs/marketing.md`; blocked on the notarised build. Nothing posted.
 - Tip link: plan in `docs/tip-link-plan.md`. Jack is making a Revolut Business link (customer sets the price, accept multiple payments on); waiting on the URL; then a Settings row plus an `openExternal` handler in `main.js`.
 - Unchecked: the glass sidebar in the running app (screenshots don't capture vibrancy), Copy email pasted into Gmail, and the PDF opening from a past-invoice page.
@@ -40,5 +40,16 @@ Payments and part payments, quotes to invoice, recurring drafts, income summary 
 
 - Unchecked: the new pages in the running app against real data, the Choose file dialog for receipts (not driven by tests), Copy reminder pasted into Gmail.
 - Open: expenses use the gross amount (right for a business not registered for VAT); a VAT-registered business would want net. Quotes are valid for a fixed 30 days (no setting yet). Credit notes only apply to the invoice they name.
+
+## Future features (gaps vs Manta, github.com/hql287/Manta, checked 2026-11-06)
+
+- Logo: upload an SVG or image logo that shows on the invoice and PDF.
+- Receipts: a fourth document type, a receipt for a paid invoice.
+- Reorder lines: drag and drop work lines.
+- Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
+- Form fields: turn optional form fields on or off and save as the default.
+- Templates: more customisable layouts than the three styles plus accent colour.
+- Translations: interface in other languages.
+- Windows and Linux builds (Mac only now).
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
