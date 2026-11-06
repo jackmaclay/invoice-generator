@@ -26,8 +26,9 @@ const GROUPS = [
   ['You', ['NAME', 'ADDRESS', 'EMAIL', 'PHONE']],
   ['Tax', ['VAT_NUMBER', 'VAT_NOTE']],
   ['Payment', ['ACCOUNT_NAME', 'ACCOUNT_NUMBER', 'SORT_CODE', 'PAYMENT_TERMS_DAYS', 'DEFAULT_RATE']],
+  ['Wording', ['CLOSING_NOTE']],
 ];
-const HINTS = { ADDRESS: 'Street, town, postcode', VAT_NOTE: 'VAT not applicable', PAYMENT_TERMS_DAYS: '14', DEFAULT_RATE: '20' };
+const HINTS = { ADDRESS: 'Street, town, postcode', VAT_NOTE: 'VAT not applicable', PAYMENT_TERMS_DAYS: '14', DEFAULT_RATE: '20', CLOSING_NOTE: 'Thanks,' };
 
 // ---------- the invoice, drawn like the Word template ----------
 // ---------- sidebar ----------
@@ -65,6 +66,9 @@ async function reload() {
     S.accents = cfg.accents;
     S.fonts = cfg.fonts;
     S.logo = cfg.logo;
+    S.styles = cfg.styles;
+    S.plainStyles = cfg.plainStyles;
+    S.textSizes = cfg.textSizes;
     S.version = cfg.version;
   }
   if (hist.ok) { S.history = hist.items; S.clients = hist.clients; }
@@ -424,11 +428,12 @@ function viewSettings() {
     <p class="cap">App</p><div class="g">
       <div class="fr"><label>Appearance</label><div class="seg icons end" id="appearance">
         ${[['system', ICON_MONITOR], ['light', ICON_SUN], ['dark', ICON_MOON]].map(([a, svg]) => `<button data-a="${a}" title="${a[0].toUpperCase() + a.slice(1)}" aria-label="${a}">${svg}</button>`).join('')}</div></div>
-      <div class="fr"><label>Invoice style</label><select id="style">${['classic', 'modern', 'minimal'].map((a) => `<option value="${a}">${a[0].toUpperCase() + a.slice(1)}</option>`).join('')}</select></div>
+      <div class="fr"><label>Invoice style</label><select id="style">${(S.styles || []).map((a) => `<option value="${a}">${a[0].toUpperCase() + a.slice(1)}</option>`).join('')}</select></div>
       <div class="fr"><label>Logo</label><div class="logo-pick end"><img class="logo-thumb" id="logo-img" alt="" title="Change logo" hidden>
         <button class="link" id="logo-choose">Choose…</button><button class="link" id="logo-clear" hidden>Remove</button></div></div>
       <div class="fr"><label>Accent colour</label><div class="swatches" id="accent">
         ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(a.name)}" style="background:#${a.hex}"></button>`).join('')}</div></div>
+      <div class="fr"><label>Text size</label><select id="size">${(S.textSizes || []).map((a) => `<option value="${a}">${a[0].toUpperCase() + a.slice(1)}</option>`).join('')}</select></div>
       <div class="fr"><label>Font</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join('')}</select></div>
       <div class="fr"><label>Currency</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>Keep invoice history</label><button class="sw" id="keep" role="switch"></button></div>
@@ -456,7 +461,7 @@ function viewSettings() {
     if (S.logo) $('#logo-img').src = S.logo;
     $('#style').value = style;
     $('#accent').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === accent));
-    $('#accent').closest('.fr').hidden = style === 'classic';
+    $('#accent').closest('.fr').hidden = (S.plainStyles || []).includes(style);
   };
   $('#currency').value = S.values.CURRENCY || 'GBP';
   $('#currency').onchange = () => { settingsPreview(); };
@@ -479,6 +484,8 @@ function viewSettings() {
   $('#style').onchange = () => { style = $('#style').value; paint(); settingsPreview(); S.queueSave(0); };
   $('#font').value = S.values.FONT || '';
   $('#font').onchange = settingsPreview;
+  $('#size').value = S.values.TEXT_SIZE || 'medium';
+  $('#size').onchange = () => { settingsPreview(); S.queueSave(0); };
   $('#accent').querySelectorAll('button').forEach((b) => { b.onclick = () => { accent = b.dataset.a; paint(); settingsPreview(); S.queueSave(0); }; });
   $('#view').addEventListener('input', () => { settingsPreview(); S.queueSave(600); });
   const msg = $('#msg');
@@ -493,7 +500,7 @@ function viewSettings() {
     document.querySelectorAll('input[data-key]').forEach((el) => { values[el.dataset.key] = el.value; });
     values.APPEARANCE = appearance;
     values.CURRENCY = $('#currency').value;
-    values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value;
+    values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value; values.TEXT_SIZE = $('#size').value;
     values.KEEP_HISTORY = keep ? 'on' : 'off';
     values.LOGO = S.values.LOGO || '';
     values.FORM_HIDE = [...hiddenNow].join(',');

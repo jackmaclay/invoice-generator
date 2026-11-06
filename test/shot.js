@@ -74,6 +74,16 @@ app.whenReady().then(async () => {
   await run(`document.getElementById('view').scrollTop = 99999`);
   await shot('5a2-settings-app');
   await run(`document.getElementById('show-project').click()`);
+  for (const style of ['modern', 'minimal', 'bold', 'compact']) {
+    await run(`(() => { const el = document.getElementById('style'); el.value = '${style}'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(900);
+    await shot(`5s-style-${style}`);
+  }
+  await run(`(() => { const el = document.getElementById('size'); el.value = 'large'; el.dispatchEvent(new Event('change', { bubbles: true })); const c = document.querySelector('[data-key=CLOSING_NOTE]'); c.value = 'Many thanks,'; c.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(900);
+  log.push('large applied: ' + await run(`(() => { const h = document.querySelector('iframe').srcdoc; return [h.includes('11.5pt'), h.includes('Many thanks,'), document.getElementById('size').value].join(' '); })()`));
+  await shot('5t-compact-large-closing');
+  await run(`(() => { const el = document.getElementById('style'); el.value = 'classic'; el.dispatchEvent(new Event('change', { bubbles: true })); const z = document.getElementById('size'); z.value = 'medium'; z.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await sleep(900);
 
   nativeTheme.themeSource = 'light';

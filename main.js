@@ -152,6 +152,8 @@ function registerHandlers() {
       fonts: cfg.FONTS,
       logo: logoData(values),
       styles: cfg.STYLES,
+      plainStyles: cfg.PLAIN_STYLES,
+      textSizes: cfg.TEXT_SIZES,
       version: app.getVersion(),
     };
   }));

@@ -24,7 +24,6 @@ Jack asked whether this is QuickBooks. It is not: it is an invoice maker with hi
 
 - Receipts: a fourth document type, a receipt for a paid invoice.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
-- Templates: more customisable layouts than the three styles plus accent colour.
 - Translations: interface in other languages.
 - Windows and Linux builds (Mac only now).
 

@@ -14,7 +14,10 @@ const CURRENCIES = [
   { code: 'AED', symbol: 'AED ', name: 'UAE dirham' },
 ];
 
-const STYLES = ['classic', 'modern', 'minimal'];
+const STYLES = ['classic', 'modern', 'minimal', 'bold', 'compact'];
+const TEXT_SIZES = ['small', 'medium', 'large'];
+// Styles that ignore the accent colour.
+const PLAIN_STYLES = ['classic', 'compact'];
 const ACCENTS = [
   { hex: '2563EB', name: 'Blue' }, { hex: '7C5CFF', name: 'Violet' }, { hex: '059669', name: 'Green' },
   { hex: 'B45309', name: 'Amber' }, { hex: 'DC2626', name: 'Red' }, { hex: '1F2937', name: 'Charcoal' },
@@ -46,6 +49,8 @@ const FIELDS = [
   { key: 'CURRENCY', label: 'Currency', sensitive: false, options: CURRENCIES.map((x) => x.code) },
   { key: 'STYLE', label: 'Invoice style', sensitive: false, options: STYLES },
   { key: 'ACCENT', label: 'Accent colour', sensitive: false, options: ACCENTS.map((a) => a.hex) },
+  { key: 'TEXT_SIZE', label: 'Text size', sensitive: false, options: TEXT_SIZES },
+  { key: 'CLOSING_NOTE', label: 'Closing line', sensitive: false },
   { key: 'FONT', label: 'Font', sensitive: false, options: FONTS.map((f) => f.name) },
   { key: 'LOGO', label: 'Logo', sensitive: false },
   { key: 'FORM_HIDE', label: 'Hidden form fields', sensitive: false },
@@ -142,10 +147,12 @@ function validate(values) {
   if (values.CURRENCY && !CURRENCIES.some((x) => x.code === values.CURRENCY)) return 'Unknown currency';
   if (values.STYLE && !STYLES.includes(values.STYLE)) return 'Unknown invoice style';
   if (values.ACCENT && !ACCENTS.some((a) => a.hex === values.ACCENT)) return 'Unknown accent colour';
+  if (values.TEXT_SIZE && !TEXT_SIZES.includes(values.TEXT_SIZE)) return 'Unknown text size';
+  if (values.CLOSING_NOTE && values.CLOSING_NOTE.length > 80) return 'The closing line must be 80 characters or fewer';
   if (values.FONT && !FONTS.some((f) => f.name === values.FONT)) return 'Unknown font';
   if (values.LOGO && !LOGO_FILE.test(values.LOGO)) return 'Unknown logo file';
   if (values.FORM_HIDE && !String(values.FORM_HIDE).split(',').every((k) => OPTIONAL_FIELDS.includes(k))) return 'Unknown form field';
   return null;
 }
 
-module.exports = { OPTIONAL_FIELDS, LOGO_FILE, FONTS, STYLES, ACCENTS, CURRENCIES, FIELDS, MASK, blank, createStore, masked, mergeSaved, validate };
+module.exports = { OPTIONAL_FIELDS, LOGO_FILE, FONTS, STYLES, TEXT_SIZES, PLAIN_STYLES, ACCENTS, CURRENCIES, FIELDS, MASK, blank, createStore, masked, mergeSaved, validate };

@@ -243,3 +243,20 @@ test('hidden form fields: project row and email wording drop out, unknown fields
   assert.equal(cfg.validate({ FORM_HIDE: 'address,project' }), null);
   assert.match(cfg.validate({ FORM_HIDE: 'number' }), /form field/i);
 });
+
+test('bold and compact styles, text size and the closing line change the invoice', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  const base = { ...profile(), ACCENT: '7C5CFF' };
+  const bold = invoiceHTML(data(), { ...base, STYLE: 'bold' });
+  const compact = invoiceHTML(data(), { ...base, STYLE: 'compact' });
+  assert.ok(bold.includes('.head { background: #7C5CFF') && bold.includes('nth-child(even)'));
+  assert.ok(!compact.includes('7C5CFF') && compact.includes('font-size: 17pt'));
+  assert.ok(invoiceHTML(data(), { ...base, TEXT_SIZE: 'small' }).includes('9.5pt/'));
+  assert.ok(invoiceHTML(data(), { ...base, TEXT_SIZE: 'large' }).includes('11.5pt/'));
+  assert.ok(invoiceHTML(data(), base).includes('10.5pt/'));
+  assert.ok(invoiceHTML(data(), base).includes('Thanks,<br>Test'));
+  assert.ok(invoiceHTML(data(), { ...base, CLOSING_NOTE: 'Many <thanks>,' }).includes('Many &lt;thanks&gt;,<br>Test'));
+  assert.equal(cfg.validate({ STYLE: 'bold', TEXT_SIZE: 'large' }), null);
+  assert.match(cfg.validate({ TEXT_SIZE: 'huge' }), /text size/i);
+  assert.match(cfg.validate({ CLOSING_NOTE: 'x'.repeat(81) }), /80/);
+});
