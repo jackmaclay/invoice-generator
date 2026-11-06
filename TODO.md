@@ -22,13 +22,18 @@ Jack asked whether this is QuickBooks. It is not: it is an invoice maker with hi
 
 ## Future features (gaps vs Manta, github.com/hql287/Manta, checked 2026-11-06)
 
-- Logo: upload an SVG or image logo that shows on the invoice and PDF.
+Built on branches in `.claude/worktrees/future-features`, not merged. They stack, so merging `feat/cross-platform` brings in all four:
+
+- `feat/form-polish` (from main): logo upload, drag to reorder lines, hide client address or project from the form.
+- `feat/templates` (from main): bold and compact styles, text size, closing line.
+- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Emails stay English.
+- `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems).
+
+Still to build, and they need `accounting-ui` merged first because they sit on its payments and status code:
+
 - Receipts: a fourth document type, a receipt for a paid invoice.
-- Reorder lines: drag and drop work lines.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
-- Form fields: turn optional form fields on or off and save as the default.
-- Templates: more customisable layouts than the three styles plus accent colour.
-- Translations: interface in other languages.
-- Windows and Linux builds (Mac only now).
+
+Merging these with `accounting-ui` will conflict in `renderer.js`, `app.css`, `src/invoice.js`, `src/config.js` and the tests. Resolve when the second of the two lands.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
