@@ -3,7 +3,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 
+const platformArg = process.argv.find((a) => a.startsWith('--invoice-platform='));
+
 contextBridge.exposeInMainWorld('api', {
+  platform: platformArg ? platformArg.split('=')[1] : process.platform,
   getConfig: call('config:get'),
   saveConfig: call('config:save'),
   nextNumber: call('invoice:next'),

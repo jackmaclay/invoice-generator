@@ -11,6 +11,8 @@ npm test           unit tests
 npm run build      sign and package into dist/ (dmg and zip); add --dir for just the .app
 npm run dev         run from source with made-up data in .dev/ (UI edits reload, other edits restart); never touches real data or the keychain
 npm run hotfix      copy index.html, app.css and renderer.js into the installed app; quit and reopen to apply (main.js, preload.js and src/ changes, including the invoice layout, need a build)
+npm run build:win   Windows installer and zip into dist/ (unsigned; built from a Mac, not run on Windows)
+npm run build:linux AppImage and tar.gz into dist/ (not run on Linux)
 npm run icon       rebuild build/icon.icns from build/icon.svg
 npx electron test/shot.js <dir>   drive the app against scratch folders and save screenshots
 ```
@@ -30,6 +32,17 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 
 `src/invoice.js` builds one HTML document from the form and Settings. The window shows that HTML as the live preview, and the saved PDF is the same HTML printed by Electron (`src/pdf.js`, A4), so the two cannot differ. A saved invoice's page shows its PDF. Half-typed lines never break the preview. A line with an amount and no hours or rate is a flat fee. A long invoice runs onto more pages in the PDF; the preview shows it as one tall page.
 
+
+## Windows and Linux
+
+The app is written for the Mac first. On Windows and Linux it opens a native window frame with a solid sidebar and a menu bar hidden until Alt is pressed. Differences:
+
+- A saved invoice's page shows the invoice layout from the current settings, not its PDF: the Quick Look preview used on the Mac is Mac only.
+- "Show in Finder" reads "Show in folder".
+- The font list is the Mac set; where a font is missing the PDF falls back to Helvetica, Arial or Times.
+- Bank details are encrypted with the system store (Windows DPAPI, or the Linux secret service). Without a secret service on Linux they are stored in `profile.json` with mode 0600, unencrypted.
+- Builds are not signed or notarised. Windows SmartScreen will warn on first run. `npm run hotfix`, `npm run icon` and the signing steps are Mac only.
+- `INVOICE_PLATFORM=win32 npx electron test/shot.js <dir>` draws the non-Mac layout on a Mac for a visual check. The builds themselves have only been produced, not run, on Windows and Linux.
 
 ## Languages
 

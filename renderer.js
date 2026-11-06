@@ -29,6 +29,10 @@ const shownLong = (text) => {
 };
 const label = (kind, key) => t(`${kind}_${key}`);
 
+// Windows and Linux have no glass sidebar or Quick Look, and Finder is called something else.
+const OS = api.platform === 'darwin' ? 'mac' : 'other';
+document.documentElement.dataset.os = OS;
+
 const S = { view: 'new', id: null, values: {}, keepHistory: true, history: [], clients: [], emails: {}, ephemeral: null, nextTouched: false };
 
 const GROUPS = [
@@ -384,11 +388,11 @@ function viewDetail(entry) {
       ${entry.dueISO ? `<div class="info"><span>${t('due')}</span><span class="${status === 'overdue' ? 'od' : ''}">${esc(shownLong(longFromISO(entry.dueISO)))}${status === 'overdue' ? ` · ${t(daysBetween(entry.dueISO, today()) === 1 ? 'overdue_one' : 'overdue_other', { n: daysBetween(entry.dueISO, today()) })}` : ''}</span></div>` : ''}
       ${entry.paidAt ? `<div class="info"><span>${t('paid')}</span><span>${esc(shownLong(longFromISO(entry.paidAt)))}</span></div>` : ''}</div>
     ${S.history.some((e) => e.id === entry.id) ? `<p class="cap">${t('status')}</p><div class="seg" id="seg">${segment}</div>` : ''}
-    <div class="bar"><button class="btn primary" id="copy">${t('copy_email')}</button><button class="btn" id="pdf">${t('open_pdf')}</button><button class="btn" id="rev">${t('show_finder')}</button><button class="btn" id="edit">${t('edit')}</button><button class="btn" id="dup">${t('dup_new')}</button></div>
+    <div class="bar"><button class="btn primary" id="copy">${t('copy_email')}</button><button class="btn" id="pdf">${t('open_pdf')}</button><button class="btn" id="rev">${t(OS === 'mac' ? 'show_finder' : 'show_folder')}</button><button class="btn" id="edit">${t('edit')}</button><button class="btn" id="dup">${t('dup_new')}</button></div>
     <div class="bar"><span class="note" id="msg"></span></div>
     ${S.history.some((e) => e.id === entry.id) ? `<div class="bar"><button class="btn danger" id="del">${t('remove_history')}</button></div>` : ''}
   </div><div class="preview" id="preview"></div></div>`;
-  if (entry.pdf) requestPreview(() => api.previewPdf(entry.pdf), 0);
+  if (entry.pdf && OS === 'mac') requestPreview(() => api.previewPdf(entry.pdf), 0);
   else requestPreview(() => api.previewHtml({ data: d, config: null }), 0);
   const msg = $('#msg');
   $('#pdf').onclick = async () => { const r = await api.openFile(entry.pdf); if (!r.ok) { msg.className = 'note err'; msg.textContent = t('pdf_moved'); } };

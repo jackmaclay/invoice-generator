@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme, dialog, Menu } = require('electron');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -16,6 +16,9 @@ const { htmlToPdf } = require('./src/pdf');
 
 if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_USERDATA);
 
+const IS_MAC = process.platform === 'darwin';
+// INVOICE_PLATFORM only changes how the window looks (to check the Windows and Linux layout on a Mac).
+const PLATFORM = process.env.INVOICE_PLATFORM || process.platform;
 const TEST = process.env.INVOICE_TEST === '1';
 const DEV = process.env.INVOICE_DEV === '1';
 const { createLogger } = require('./src/log');
@@ -74,12 +77,16 @@ function createWindow() {
     minWidth: 860,
     minHeight: 560,
     title: 'Invoice',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 20, y: 20 },
+    // Mac: hidden title bar over a glass window. Windows and Linux: the native frame, an opaque window and a
+    // menu bar that stays hidden until Alt is pressed.
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 } } : { autoHideMenuBar: true }),
     ...(TEST
       ? { backgroundColor: '#3a3d47', show: false }
-      : { vibrancy: 'under-window', visualEffectState: 'active', backgroundColor: '#00000000', transparent: true }),
+      : IS_MAC
+        ? { vibrancy: 'under-window', visualEffectState: 'active', backgroundColor: '#00000000', transparent: true }
+        : { backgroundColor: nativeTheme.shouldUseDarkColors ? '#161618' : '#EDEDF0' }),
     webPreferences: {
+      additionalArguments: [`--invoice-platform=${PLATFORM}`],
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -131,6 +138,7 @@ function registerHandlers() {
     return { html: invoice.invoiceHTML(req.data || {}, withLogo(config)) };
   }));
   ipcMain.handle('preview:pdf', guard('preview:pdf', async (p) => {
+    if (!IS_MAC) throw new Error('A saved PDF is previewed with Quick Look, which is Mac only');
     if (!inOutputFolder(p)) throw new Error('Not an invoice file');
     const work = path.join(app.getPath('userData'), 'preview');
     fs.mkdirSync(work, { recursive: true, mode: 0o700 });
@@ -300,6 +308,7 @@ app.whenReady().then(async () => {
   })();
   ready.catch((e) => log.error(`profile failed to load: ${e.stack || e}`));
   log.info(`start v${app.getVersion()} electron ${process.versions.electron} ${process.platform} ${process.arch}`);
+  if (!IS_MAC) Menu.setApplicationMenu(null);
   registerHandlers();
   createWindow();
   app.on('activate', () => {
@@ -309,5 +318,5 @@ app.whenReady().then(async () => {
 
 app.on('before-quit', () => log.info('quit'));
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  if (!IS_MAC) app.quit();
 });

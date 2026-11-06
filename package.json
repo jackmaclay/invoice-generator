@@ -10,7 +10,9 @@
     "build": "./scripts/build-mac.sh",
     "hotfix": "./scripts/hotfix.sh",
     "icon": "./scripts/make-icon.sh",
-    "dev": "node scripts/dev.js"
+    "dev": "node scripts/dev.js",
+    "build:win": "electron-builder --win --x64",
+    "build:linux": "electron-builder --linux --x64"
   },
   "license": "MIT",
   "private": true,
@@ -38,10 +40,27 @@
       ],
       "hardenedRuntime": true
     },
-    "copyright": "Copyright © 2026 Jack Maclay",
+    "copyright": "Copyright \u00a9 2026 Jack Maclay",
     "dmg": {
       "sign": true,
       "title": "Invoice ${version}"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Office"
     }
   },
   "author": "Jack Maclay"
