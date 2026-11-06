@@ -26,7 +26,25 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 - Save writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.pdf`, then opens the invoice in the sidebar.
 - Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
 - Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
-- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal, bold, compact), accent colour, text size (small, medium, large), a closing line (up to 80 characters, replaces "Thanks,"), currency (pound, dollar, euro, yen and more), language (English, Spanish, French, German), a logo (PNG, JPG or SVG under 2 MB, shown top right on the invoice), switches to hide the client address or project from the form, history on or off, open the log folder, version. A hidden project is left off the invoice and the emails.
+- Sidebar pages: Overview, Overdue, Expenses, Clients, Repeating (see Accounting). The badges count overdue invoices and repeating drafts waiting for review.
+- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal, bold, compact), accent colour, text size (small, medium, large), a closing line (up to 80 characters, replaces "Thanks,"), currency (pound, dollar, euro, yen and more), language (English, Spanish, French, German), a logo (PNG, JPG or SVG under 2 MB, shown top right on the invoice), switches to hide the client address or project from the form, history on or off, open the log folder, version.
+
+## Accounting
+
+All local. Nothing leaves the Mac, and bank details stay out of logs and exports.
+
+- Document type: the form makes invoices, quotes and credit notes. Numbers are `AL-2026-001`, `QAL-2026-001`, `CNAL-2026-001`. A number already used is refused. Drafts count when the next number is picked.
+- Payments: record an amount, date and method on an invoice. Part payments give a balance due and a blue "part paid" dot. Paying the balance marks it paid; removing a payment reopens it. The Paid button on the status switch records the remaining balance as a "Marked paid" payment.
+- Quotes: valid for 30 days. Convert to invoice opens the form with the lines filled in and marks the quote converted when the invoice is saved. Quotes never count towards totals.
+- Credit notes: typed with positive numbers, stored as negatives, linked to an invoice number. They reduce that invoice's balance. Issue credit note on an invoice fills the form.
+- Void: keeps the record and leaves it out of every total. Restore undoes it. A sheet asks first, with a tickbox to remove the invoice from history too (the PDF stays on disk). Removing things (history, expense, client, schedule) asks the same way.
+- Overpayment: paying more than the balance asks first, with a tickbox to create a credit note draft for the extra. The credit note is a draft with no PDF until you review and save it.
+- Repeating: Repeat on an invoice, or New repeating invoice on the Repeating page with an existing invoice as the template, sets weekly or monthly. The page is one line per schedule; click a line for details. On each due date (checked when the app loads the invoice list) a draft is made with the next number, up to 12 if the app was closed for a while. Drafts have no PDF until you open them, review, and save. Month-end days are kept (31 January goes to 28 February, then 31 March).
+- Overview: invoiced, received, expenses, profit, outstanding and overdue, by month and by client, for one UK tax year (6 April to 5 April) or all time. Invoiced is sent invoices by invoice date less credit notes; received is payments by date paid; profit is received minus expenses. CSV export of income (invoices, credit notes, payments) and expenses goes to `<Invoices>/_exports/` and opens in Finder.
+- Clients: stored contact email, default rate, payment terms, number prefix, address and notes. Rate and terms apply to new documents for that client.
+- Overdue: lists overdue invoices with balance, days late and reminders sent. Reminders are suggested 1, 8 and 22 days after the due date (friendly, second, final). Copy reminder puts the email on the clipboard; Mark reminder sent logs it. Nothing is sent.
+- Expenses: date, category, description, amount paid, VAT included, optional receipt (PDF or image up to 25 MB, copied to `<data folder>/receipts/`).
+- Not included: VAT returns, bank feeds, payment links, payroll, multiple users.
 
 ## The invoice
 
@@ -46,7 +64,7 @@ The app is written for the Mac first. On Windows and Linux it opens a native win
 
 ## Languages
 
-The Language setting changes the interface and the wording on the invoice, quote and credit note (labels, headings, dates such as `6 de noviembre de 2026`). Emails, reminders and the Copy email text stay in English. Dates are stored in English and only displayed translated, so changing language never touches saved invoices. Strings live in `src/i18n.js`; English is the source and any missing key falls back to it. A test fails if a language lacks a key.
+The Language setting changes the interface and the wording on the invoice, quote and credit note (labels, headings, dates such as `6 de noviembre de 2026`). The new invoice form, a saved document's page and Settings are translated. Overview, Overdue, Expenses, Clients, Repeating and the reminder editor are still English, as are emails, reminders and the Copy email text. Dates are stored in English and only displayed translated, so changing language never touches saved invoices. Strings live in `src/i18n.js`; English is the source and any missing key falls back to it. A test fails if a language lacks a key.
 
 ## Where data lives
 
