@@ -1,6 +1,6 @@
 'use strict';
 const gen = require('./generator');
-const { ACCENTS } = require('./config');
+const { ACCENTS, FONTS } = require('./config');
 
 // The invoice itself. The window shows this HTML, and the saved PDF is this same HTML printed by Electron,
 // so the preview and the file cannot drift apart.
@@ -30,11 +30,19 @@ function rowsFor(list) {
   return { rows, hours, total };
 }
 
-const CSS = (style, accent) => `
+const fontStack = (style, font) => {
+  const name = FONTS.some((f) => f.name && f.name === font) ? font : '';
+  if (name === 'Menlo') return '"Menlo", "Courier New", monospace';
+  if (['Georgia', 'Times New Roman', 'Palatino'].includes(name)) return `"${name}", Times, serif`;
+  if (name) return `"${name}", Helvetica, Arial, sans-serif`;
+  return style === 'classic' ? '"Times New Roman", Times, serif' : '"Helvetica Neue", Helvetica, Arial, sans-serif';
+};
+
+const CSS = (style, accent, font) => `
 @page { size: A4; margin: 16mm 18mm; }
 * { box-sizing: border-box; }
 html { background: #fff; }
-body { margin: 0; color: #111; font: 10.5pt/1.4 ${style === 'classic' ? '"Times New Roman", Times, serif' : '"Helvetica Neue", Helvetica, Arial, sans-serif'}; }
+body { margin: 0; color: #111; font: 10.5pt/1.4 ${fontStack(style, font)}; }
 .page { width: 210mm; min-height: 297mm; padding: 16mm 18mm; }
 @media print { .page { width: auto; min-height: 0; padding: 0; } }
 h1 { font-size: 22pt; margin: 0 0 2mm; letter-spacing: .01em; ${style === 'classic' ? '' : `color: #${accent};`} }
@@ -75,7 +83,7 @@ function invoiceHTML(data, config = {}) {
   const body = rows.length ? rows.map((r) => `<tr><td>${esc(r.date)}</td><td>${esc(r.description)}</td><td class="n">${esc(r.hours)}</td><td class="n">${esc(r.rate)}</td><td class="n">${esc(r.amount)}</td></tr>`).join('')
     : `<tr><td class="faint">DD/MM/YYYY</td><td class="faint">Description of work</td><td class="faint n">0.0</td><td class="faint n">${esc(gen.money(0))}</td><td class="faint n">${esc(gen.money(0))}</td></tr>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || 'Invoice')}</title><style>${CSS(style, accent)}</style></head><body><div class="page">
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || 'Invoice')}</title><style>${CSS(style, accent, config.FONT)}</style></head><body><div class="page">
 <h1>INVOICE</h1>
 <div class="nm"><div>${esc(config.NAME) || '&nbsp;'}</div>${contact.map((c) => `<div>${esc(c)}</div>`).join('')}</div>
 <table class="meta">

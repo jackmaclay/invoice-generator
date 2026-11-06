@@ -71,10 +71,10 @@ test('email: greeting, summary rows and no em dashes', () => {
   assert.ok(e.html.includes('Site &lt;v2&gt;'));
 });
 
-test('profile store: sensitive values masked outward, kept when the mask comes back, file is 0600', () => {
+test('profile store: sensitive values masked outward, kept when the mask comes back, file is 0600', async () => {
   const dir = tmp();
   const store = cfg.createStore(dir);
-  store.save(profile());
+  await store.save(profile());
   assert.equal(fs.statSync(store.file).mode & 0o777, 0o600);
   const shown = cfg.masked(store.load());
   assert.equal(shown.ACCOUNT_NUMBER, '••••66');
@@ -86,11 +86,11 @@ test('profile store: sensitive values masked outward, kept when the mask comes b
   assert.match(cfg.validate({ ...merged, PAYMENT_TERMS_DAYS: '1.5' }), /whole number/);
 });
 
-test('profile store encrypts sensitive values at rest when the system allows it', () => {
+test('profile store encrypts sensitive values at rest when the system allows it', async () => {
   const dir = tmp();
   const fake = { isEncryptionAvailable: () => true, encryptString: (s) => Buffer.from([...s].reverse().join('')), decryptString: (b) => [...b.toString()].reverse().join('') };
   const store = cfg.createStore(dir, fake);
-  store.save(profile());
+  await store.save(profile());
   const onDisk = fs.readFileSync(store.file, 'utf8');
   assert.ok(!onDisk.includes('99887766') && !onDisk.includes('44-55-66'));
   assert.ok(onDisk.includes('Test Person'));
@@ -184,4 +184,35 @@ test('generate saves only the PDF the renderer produces, named from number, owne
   assert.equal(fs.readFileSync(pdf, 'utf8'), '%PDF-fake');
   assert.deepEqual(fs.readdirSync(dir), [path.basename(pdf)]);
   assert.ok(seen[0].includes('INVOICE'));
+});
+
+test('status: overdue counts from the day after the due date', () => {
+  assert.equal(effectiveStatus({ status: 'sent', dueISO: '2026-11-05' }, '2026-11-05'), 'sent');
+  assert.equal(effectiveStatus({ status: 'sent', dueISO: '2026-11-05' }, '2026-11-06'), 'overdue');
+});
+
+test('profile store works with the async safeStorage API and reloads from disk', async () => {
+  const dir = tmp();
+  const rev = (s) => [...s].reverse().join('');
+  const fake = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (s) => Buffer.from(rev(s)),
+    decryptStringAsync: async (b) => ({ shouldReEncrypt: false, result: rev(b.toString()) }),
+  };
+  await cfg.createStore(dir, fake).save(profile());
+  assert.ok(!fs.readFileSync(path.join(dir, 'profile.json'), 'utf8').includes('99887766'));
+  const again = cfg.createStore(dir, fake);
+  assert.equal(again.load().ACCOUNT_NUMBER, '');
+  await again.init();
+  assert.equal(again.load().ACCOUNT_NUMBER, '99887766');
+});
+
+test('font setting changes the invoice font, ignores unknown values, and validates', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  assert.ok(invoiceHTML(data(), { ...profile(), STYLE: 'classic' }).includes('"Times New Roman"'));
+  assert.ok(invoiceHTML(data(), { ...profile(), STYLE: 'classic', FONT: 'Avenir Next' }).includes('"Avenir Next"'));
+  assert.ok(invoiceHTML(data(), { ...profile(), STYLE: 'modern', FONT: 'Georgia' }).includes('"Georgia", Times, serif'));
+  assert.ok(!invoiceHTML(data(), { ...profile(), FONT: 'Comic Sans' }).includes('Comic Sans'));
+  assert.match(cfg.validate({ FONT: 'Comic Sans' }), /font/i);
+  assert.equal(cfg.validate({ FONT: 'Arial' }), null);
 });

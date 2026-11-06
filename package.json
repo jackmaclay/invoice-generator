@@ -9,7 +9,8 @@
     "test": "node --test \"test/*.test.js\"",
     "build": "./scripts/build-mac.sh",
     "hotfix": "./scripts/hotfix.sh",
-    "icon": "./scripts/make-icon.sh"
+    "icon": "./scripts/make-icon.sh",
+    "dev": "node scripts/dev.js"
   },
   "license": "MIT",
   "private": true,
@@ -17,8 +18,8 @@
     "jszip": "^3.10.1"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "local.invoice-generator",

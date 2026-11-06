@@ -8,3 +8,4 @@ dist/
 *.pdf
 build/icon.png
 build/icon-raw.png
+.dev/

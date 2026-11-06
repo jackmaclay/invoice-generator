@@ -15,6 +15,7 @@ const { htmlToPdf } = require('./src/pdf');
 if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_USERDATA);
 
 const TEST = process.env.INVOICE_TEST === '1';
+const DEV = process.env.INVOICE_DEV === '1';
 const { createLogger } = require('./src/log');
 const log = createLogger(process.env.INVOICE_LOG || path.join(app.getPath('userData'), 'logs'));
 process.on('uncaughtException', (e) => { log.error(`uncaughtException: ${e.stack || e}`); });
@@ -29,6 +30,8 @@ app.on('second-instance', () => {
 let store;
 let history;
 let clients;
+let ready = Promise.resolve();
+const bootStarted = Date.now();
 
 // History and clients sit with the invoices for now. Moving them later is one path.
 const dataDir = () => process.env.INVOICE_DATA || path.join(gen.outRoot(), '_app-data');
@@ -42,7 +45,7 @@ async function seedProfile() {
   } catch {
     // no template yet; Settings starts blank
   }
-  store.save(values);
+  await store.save(values);
 }
 
 const keepHistory = (values) => values.KEEP_HISTORY !== 'off';
@@ -77,7 +80,11 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(uiRoot(), 'index.html'));
-  win.webContents.on('console-message', (_e, level, message) => { if (level >= 2) log.warn(`renderer: ${message}`); });
+  if (DEV) {
+    // npm run dev: reload the window when a UI file is saved.
+    for (const f of ['index.html', 'app.css', 'renderer.js']) fs.watch(path.join(__dirname, f), () => { if (!win.isDestroyed()) win.webContents.reloadIgnoringCache(); });
+  }
+  win.webContents.on('console-message', (event) => { if (event.level === 'warning' || event.level === 'error') log.warn(`renderer: ${event.message}`); });
   win.webContents.on('render-process-gone', (_e, d) => log.error(`renderer gone: ${d.reason}`));
   win.webContents.on('did-fail-load', (_e, code, desc) => log.error(`load failed: ${code} ${desc}`));
   win.on('unresponsive', () => log.warn('window unresponsive'));
@@ -90,6 +97,7 @@ const inOutputFolder = (p) => path.resolve(String(p)).startsWith(path.resolve(ge
 const guard = (name, fn) => async (_event, ...args) => {
   const started = Date.now();
   try {
+    await ready;
     const result = { ok: true, ...(await fn(...args)) };
     const ms = Date.now() - started;
     if (ms > 2000 || name === 'invoice:generate') log.info(`${name} ok ${ms}ms`);
@@ -130,16 +138,18 @@ function registerHandlers() {
       keepHistory: keepHistory(values),
       currencies: cfg.CURRENCIES,
       accents: cfg.ACCENTS,
+      fonts: cfg.FONTS,
+      styles: cfg.STYLES,
       version: app.getVersion(),
     };
   }));
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
-  ipcMain.handle('config:save', guard('config:save', (posted) => {
+  ipcMain.handle('config:save', guard('config:save', async (posted) => {
     const merged = cfg.mergeSaved(store.load(), posted);
     const problem = cfg.validate(merged);
     if (problem) throw new Error(problem);
-    store.save(merged);
+    await store.save(merged);
     applyAppearance(merged);
     gen.setCurrency(merged.CURRENCY);
     log.info('settings saved');
@@ -195,7 +205,14 @@ function registerHandlers() {
   })));
   ipcMain.handle('history:update', guard('history:update', (id, patch) => {
     const allowed = {};
-    if (['draft', 'sent', 'paid'].includes(patch.status)) allowed.status = patch.status;
+    const entry = history.get(id) || {};
+    const today = gen.isoDate(new Date());
+    if (['draft', 'sent', 'paid'].includes(patch.status)) {
+      allowed.status = patch.status;
+      if (patch.status === 'draft') { allowed.sentAt = null; allowed.paidAt = null; }
+      if (patch.status === 'sent') { allowed.sentAt = entry.sentAt || today; allowed.paidAt = null; }
+      if (patch.status === 'paid') allowed.paidAt = entry.paidAt || today;
+    }
     history.update(id, allowed);
     return {};
   }));
@@ -229,12 +246,20 @@ function registerHandlers() {
 }
 
 app.whenReady().then(async () => {
-  store = cfg.createStore(app.getPath('userData'), safeStorage);
+  // Test runs use plain Electron, which would ask the keychain for "Electron Safe Storage" every time.
+  store = cfg.createStore(app.getPath('userData'), (TEST || DEV) ? null : safeStorage);
   history = createHistory(dataDir());
   clients = createClients(dataDir());
-  await seedProfile();
-  applyAppearance(store.load());
-  gen.setCurrency(store.load().CURRENCY);
+  // The first safeStorage call can take several seconds, so the window opens straight away and
+  // anything that needs the profile waits on `ready`.
+  ready = (async () => {
+    await store.init();
+    await seedProfile();
+    applyAppearance(store.load());
+    gen.setCurrency(store.load().CURRENCY);
+    log.info(`profile ready ${Date.now() - bootStarted}ms after start`);
+  })();
+  ready.catch((e) => log.error(`profile failed to load: ${e.stack || e}`));
   log.info(`start v${app.getVersion()} electron ${process.versions.electron} ${process.platform} ${process.arch}`);
   registerHandlers();
   createWindow();

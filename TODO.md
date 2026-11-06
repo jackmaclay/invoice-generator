@@ -8,3 +8,16 @@ Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 - Data folder: history and clients are in `<Invoices>/_app-data`. Move to the app's own folder later via `dataDir()` in `main.js`.
 - Distribution: only an Apple Development certificate is installed, so builds run on this Mac only. For a shareable app, create a Developer ID Application certificate in Xcode and notarise.
 - Unchecked: the glass sidebar in the running app (screenshots don't capture vibrancy), Copy email pasted into Gmail, and the PDF opening from a past-invoice page.
+
+## Accounting features (scope, not started)
+
+Jack asked whether this is QuickBooks. It is not: it is an invoice maker with history. These are the next steps if it grows, in order. Local only, no accounts, no network.
+
+1. Payments and recurring: partial payments with date and method, balance due, a "part paid" status; recurring invoices (weekly or monthly) that create a draft for review; quotes that convert to an invoice.
+2. Income summary: totals by month, client and UK tax year (6 April to 5 April), outstanding versus paid versus overdue, CSV export.
+3. Clients: stored contact email, default rate, payment terms and notes per client.
+4. Overdue chasing: an overdue list and reminder emails at set intervals, using the existing Copy email builder.
+5. Expenses: date, category, amount, VAT and a receipt copied into the app's data folder; profit is income minus expenses; CSV export.
+6. Credit notes and void.
+
+Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.

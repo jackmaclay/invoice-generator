@@ -19,16 +19,17 @@ process.on('unhandledRejection', (e) => { fs.writeFileSync(path.join(out, 'error
 app.whenReady().then(async () => {
   await buildTemplate(process.env.INVOICE_TEMPLATE);
   require('../main.js');
-  await sleep(2500);
+  await sleep(1500);
   const win = BrowserWindow.getAllWindows()[0];
   win.showInactive();
   const rlog = [];
-  win.webContents.on('console-message', (_e, level, message, line, source) => rlog.push(`[console ${level}] ${message} (${path.basename(source)}:${line})`));
+  win.webContents.on('console-message', (e) => rlog.push(`[console ${e.level}] ${e.message} (${path.basename(e.sourceId || '')}:${e.lineNumber})`));
   win.webContents.on('did-fail-load', (_e, code, desc) => rlog.push(`[did-fail-load] ${code} ${desc}`));
   win.webContents.on('preload-error', (_e, file, error) => rlog.push(`[preload-error] ${file}: ${error}`));
   win.webContents.on('render-process-gone', (_e, details) => rlog.push(`[render-process-gone] ${details.reason}`));
   win.webContents.reload();
-  await sleep(2500);
+  // The profile loads in the background; wait until the window has it.
+  for (let i = 0; i < 60; i++) { await sleep(500); if (await win.webContents.executeJavaScript('!!(window.S && S.fields)').catch(() => false)) break; }
   const run = (code) => win.webContents.executeJavaScript(code);
   const shot = async (name) => { await sleep(500); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
   const log = [];

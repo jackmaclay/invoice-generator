@@ -15,3 +15,4 @@ Mac invoice app (Electron). See `README.md` for usage, template placeholders and
 - Currency: `CURRENCY` setting; `gen.setCurrency()` must run before anything calls `money()`. The renderer reads symbols from `config:get`.
 - UI-only changes ship with `npm run hotfix` (see README). main.js, preload.js and src/ changes need `npm run build`.
 - Preview: `preview:html` returns `invoiceHTML(data, config)` for the iframe; `preview:pdf` shows a saved PDF through Quick Look. Save prints the same HTML with `src/pdf.js`. No LibreOffice or Word.
+- `npm run dev` runs the app from source on scratch data in `.dev/` (`INVOICE_DEV=1`: no keychain, UI reloads on save). Prefer it over rebuilding while iterating.

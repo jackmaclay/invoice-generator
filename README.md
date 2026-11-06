@@ -9,6 +9,7 @@ npm install
 npm start          run the app
 npm test           unit tests
 npm run build      sign and package into dist/ (dmg and zip); add --dir for just the .app
+npm run dev         run from source with made-up data in .dev/ (UI edits reload, other edits restart); never touches real data or the keychain
 npm run hotfix      copy index.html, app.css and renderer.js into the installed app; quit and reopen to apply (main.js, preload.js and src/ changes, including the invoice layout, need a build)
 npm run icon       rebuild build/icon.icns from build/icon.svg
 npx electron test/shot.js <dir>   drive the app against a fake template and save screenshots

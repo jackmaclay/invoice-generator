@@ -20,6 +20,13 @@ const ACCENTS = [
   { hex: 'B45309', name: 'Amber' }, { hex: 'DC2626', name: 'Red' }, { hex: '1F2937', name: 'Charcoal' },
 ];
 
+// Fonts the invoice can use. All ship with macOS, so the PDF always has them. '' follows the style.
+const FONTS = [
+  { name: '', label: 'Match style' }, { name: 'Helvetica Neue', label: 'Helvetica Neue' }, { name: 'Arial', label: 'Arial' },
+  { name: 'Avenir Next', label: 'Avenir Next' }, { name: 'Georgia', label: 'Georgia' }, { name: 'Times New Roman', label: 'Times New Roman' },
+  { name: 'Palatino', label: 'Palatino' }, { name: 'Menlo', label: 'Menlo (mono)' },
+];
+
 const FIELDS = [
   { key: 'NAME', label: 'Name', sensitive: false },
   { key: 'ADDRESS', label: 'Address', sensitive: false },
@@ -35,6 +42,7 @@ const FIELDS = [
   { key: 'CURRENCY', label: 'Currency', sensitive: false, options: CURRENCIES.map((x) => x.code) },
   { key: 'STYLE', label: 'Invoice style', sensitive: false, options: STYLES },
   { key: 'ACCENT', label: 'Accent colour', sensitive: false, options: ACCENTS.map((a) => a.hex) },
+  { key: 'FONT', label: 'Font', sensitive: false, options: FONTS.map((f) => f.name) },
   { key: 'KEEP_HISTORY', label: 'Keep invoice history', sensitive: false, toggle: true },
   { key: 'APPEARANCE', label: 'Appearance', sensitive: false, options: ['system', 'light', 'dark'] },
 ];
@@ -44,49 +52,68 @@ const ENC = 'enc:';
 
 const blank = () => Object.fromEntries(FIELDS.map((f) => [f.key, '']));
 
+// The profile is read and decrypted once at startup (`init`), then served from memory so the rest of the app
+// stays synchronous. Encryption uses safeStorage's async API (the sync one is deprecated); a plain
+// sync object, as used in tests, also works.
 function createStore(dir, safe = null) {
   const file = path.join(dir, 'profile.json');
-  const canEncrypt = () => !!safe && safe.isEncryptionAvailable();
+  const hasAsync = !!safe && typeof safe.encryptStringAsync === 'function';
+  let cache = blank();
 
-  function load() {
+  const canEncrypt = async () => {
+    if (!safe) return false;
+    return hasAsync ? safe.isAsyncEncryptionAvailable() : safe.isEncryptionAvailable();
+  };
+  const decrypt = async (b64) => {
+    const buf = Buffer.from(b64, 'base64');
+    return hasAsync ? (await safe.decryptStringAsync(buf)).result : safe.decryptString(buf);
+  };
+  const encrypt = async (text) => (hasAsync ? safe.encryptStringAsync(text) : safe.encryptString(text));
+
+  async function init() {
     const values = blank();
     let raw;
     try {
       raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch {
-      return values;
+      cache = values;
+      return;
     }
     for (const { key } of FIELDS) {
       let v = typeof raw[key] === 'string' ? raw[key] : '';
       if (v.startsWith(ENC)) {
         try {
-          v = safe.decryptString(Buffer.from(v.slice(ENC.length), 'base64'));
+          v = await decrypt(v.slice(ENC.length));
         } catch {
           v = '';
         }
       }
       values[key] = v;
     }
-    return values;
+    cache = values;
   }
 
-  function save(values) {
+  const load = () => ({ ...cache });
+
+  async function save(values) {
+    const next = blank();
     const out = {};
+    const encryptable = await canEncrypt();
     for (const { key } of FIELDS) {
       const v = String(values[key] ?? '');
-      out[key] = SENSITIVE.has(key) && v && canEncrypt()
-        ? ENC + safe.encryptString(v).toString('base64')
-        : v;
+      next[key] = v;
+      out[key] = SENSITIVE.has(key) && v && encryptable ? ENC + (await encrypt(v)).toString('base64') : v;
     }
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const tmp = `${file}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(out, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, file);
     fs.chmodSync(file, 0o600);
+    cache = next;
   }
 
   const exists = () => fs.existsSync(file);
-  return { load, save, exists, file };
+  return { init, load, save, exists, file };
 }
 
 const masked = (values) => Object.fromEntries(
@@ -109,7 +136,8 @@ function validate(values) {
   if (values.CURRENCY && !CURRENCIES.some((x) => x.code === values.CURRENCY)) return 'Unknown currency';
   if (values.STYLE && !STYLES.includes(values.STYLE)) return 'Unknown invoice style';
   if (values.ACCENT && !ACCENTS.some((a) => a.hex === values.ACCENT)) return 'Unknown accent colour';
+  if (values.FONT && !FONTS.some((f) => f.name === values.FONT)) return 'Unknown font';
   return null;
 }
 
-module.exports = { STYLES, ACCENTS, CURRENCIES, FIELDS, MASK, blank, createStore, masked, mergeSaved, validate };
+module.exports = { FONTS, STYLES, ACCENTS, CURRENCIES, FIELDS, MASK, blank, createStore, masked, mergeSaved, validate };

@@ -38,7 +38,7 @@ input, textarea, select { font:inherit; color:inherit; user-select:text; }
   box-shadow:0 0 0 .5px var(--sep), 0 10px 34px rgba(0,0,0,.16); overflow:hidden; }
 .top { height:44px; flex:none; display:flex; align-items:center; justify-content:center; font-weight:600; -webkit-app-region:drag; border-bottom:.5px solid var(--sep); }
 .scroll { overflow:auto; flex:1; padding:22px 26px 32px; }
-.cols { display:grid; grid-template-columns:minmax(380px, 1fr) minmax(300px, 400px); gap:26px; align-items:start; max-width:980px; margin:0 auto; }
+.cols { display:grid; grid-template-columns:minmax(320px, .9fr) minmax(320px, 1.1fr); gap:26px; align-items:start; max-width:1400px; margin:0 auto; }
 .preview { position:sticky; top:0; }
 @media (max-width: 1000px) { .cols { grid-template-columns:1fr; } .preview { position:static; } }
 
@@ -102,7 +102,19 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .fr[hidden] { display:none; }
 #style button { padding-left:11px; padding-right:11px; }
 
+
+.od { color:var(--red); }
+
+/* preview: fits the space available, zoom on top */
+.preview { display:flex; flex-direction:column; }
+.pvtools { display:flex; justify-content:flex-end; gap:4px; margin-bottom:6px; }
+.pvb { min-width:30px; height:24px; padding:0 8px; border-radius:7px; background:var(--field); font-size:12px; font-variant-numeric:tabular-nums; }
+.pvb:hover { background:var(--active); }
+.pvbox { overflow:auto; border-radius:6px; }
+.pvframe { position:relative; margin:0 auto; overflow:hidden; border-radius:6px; background:#fff; box-shadow:0 0 0 .5px rgba(0,0,0,.18), 0 6px 24px rgba(0,0,0,.18); }
+.pvframe iframe { position:absolute; top:0; left:0; width:794px; border:0; transform-origin:0 0; background:#fff; }
+.pvimg { display:block; width:100%; height:100%; }
 .pvempty { color:var(--mute); text-align:center; padding:60px 0; }
 
-.pvframe { position:relative; width:100%; overflow:hidden; border-radius:6px; background:#fff; box-shadow:0 0 0 .5px rgba(0,0,0,.18), 0 6px 24px rgba(0,0,0,.18); }
-.pvframe iframe { position:absolute; top:0; left:0; width:794px; height:1123px; border:0; transform-origin:0 0; background:#fff; }
+.seg.icons button { padding:5px 11px; display:grid; place-items:center; }
+.seg.icons svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }

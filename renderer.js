@@ -14,6 +14,7 @@ const isoFromLong = (text) => {
 };
 const dmyFromISO = (s) => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
 const isoFromDMY = (s) => { const [d, m, y] = s.split('/'); return y ? `${y}-${m}-${d}` : ''; };
+const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
 const addDays = (s, n) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return iso(d); };
 const tail = (v) => (v ? '••••' + String(v).slice(-2) : '');
 const company = (billTo) => String(billTo).split(',').pop().trim();
@@ -61,13 +62,14 @@ async function reload() {
     S.keepHistory = cfg.keepHistory;
     S.currencies = cfg.currencies;
     S.accents = cfg.accents;
+    S.fonts = cfg.fonts;
     S.version = cfg.version;
   }
   if (hist.ok) { S.history = hist.items; S.clients = hist.clients; }
 }
 
 function go(view, id = null) {
-  clearTimeout(PV.timer); PV.seq += 1;
+  clearTimeout(PV.timer); PV.seq += 1; PV.zoom = 1;
   S.collect = null;
   S.view = view;
   S.id = id;
@@ -78,29 +80,77 @@ function go(view, id = null) {
 }
 
 // ---------- preview: the exact HTML the PDF is printed from ----------
-const PV = { seq: 0, timer: null };
+const PV = { seq: 0, timer: null, zoom: 1 };
 const PAGE_W = 794; // A4 at 96 dpi
+const PAGE_H = 1123;
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+
+// The page is sized to fit the space available (width and height); zoom multiplies that.
 function fitPreview() {
-  const wrap = document.querySelector('#preview .pvframe');
-  const frame = wrap && wrap.querySelector('iframe');
+  const box = $('#preview');
+  const stage = box && box.querySelector('.pvbox');
+  const frame = stage && stage.querySelector('.pvframe');
   if (!frame) return;
-  const scale = wrap.clientWidth / PAGE_W;
-  frame.style.transform = `scale(${scale})`;
-  wrap.style.height = `${frame.clientHeight * scale}px`;
+  const view = $('#view');
+  const tools = box.querySelector('.pvtools');
+  const availH = Math.max(240, view.clientHeight - (tools ? tools.offsetHeight + 6 : 0) - 58);
+  stage.style.height = `${availH}px`;
+  const pageH = Math.max(PAGE_H, frame.dataset.h ? Number(frame.dataset.h) : PAGE_H);
+  const fit = Math.min(stage.clientWidth / PAGE_W, availH / PAGE_H);
+  const s = fit * PV.zoom;
+  frame.style.width = `${PAGE_W * s}px`;
+  frame.style.height = `${pageH * s}px`;
+  const iframe = frame.querySelector('iframe');
+  if (iframe) { iframe.style.transform = `scale(${s})`; iframe.style.height = `${pageH}px`; }
+  const label = box.querySelector('.pvzoom');
+  if (label) label.textContent = PV.zoom === 1 ? 'Fit' : `${Math.round(PV.zoom * 100)}%`;
 }
 window.addEventListener('resize', fitPreview);
+
+function setZoom(z) {
+  PV.zoom = Math.min(3, Math.max(0.5, z));
+  fitPreview();
+}
+function stepZoom(dir) {
+  const next = dir > 0 ? ZOOMS.find((z) => z > PV.zoom + 0.01) : [...ZOOMS].reverse().find((z) => z < PV.zoom - 0.01);
+  if (next) setZoom(next);
+}
+
+function stage(box) {
+  if (!box.querySelector('.pvbox')) {
+    box.innerHTML = `<div class="pvtools"><button class="pvb" data-z="out" title="Zoom out">−</button><button class="pvb pvzoom" data-z="fit" title="Fit to window">Fit</button><button class="pvb" data-z="in" title="Zoom in">+</button></div>
+      <div class="pvbox"><div class="pvframe"></div></div>`;
+    box.querySelector('[data-z=out]').onclick = () => stepZoom(-1);
+    box.querySelector('[data-z=in]').onclick = () => stepZoom(1);
+    box.querySelector('[data-z=fit]').onclick = () => setZoom(1);
+    box.querySelector('.pvbox').addEventListener('wheel', (e) => {
+      if (!e.ctrlKey) return; // pinch on a trackpad arrives as ctrl + wheel
+      e.preventDefault();
+      setZoom(PV.zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08));
+    }, { passive: false });
+  }
+  return box.querySelector('.pvframe');
+}
+
 function showHTML(box, html) {
-  let frame = box.querySelector('iframe');
-  if (!frame) {
-    box.innerHTML = '<div class="pvframe"><iframe sandbox="allow-same-origin" title="Invoice preview"></iframe></div>';
-    frame = box.querySelector('iframe');
-    frame.addEventListener('load', () => {
-      const doc = frame.contentDocument;
-      frame.style.height = `${Math.max(1123, doc ? doc.documentElement.scrollHeight : 0)}px`;
+  const frame = stage(box);
+  let iframe = frame.querySelector('iframe');
+  if (!iframe) {
+    frame.innerHTML = '<iframe sandbox="allow-same-origin" title="Invoice preview"></iframe>';
+    iframe = frame.querySelector('iframe');
+    iframe.addEventListener('load', () => {
+      const doc = iframe.contentDocument;
+      frame.dataset.h = String(Math.max(PAGE_H, doc ? doc.documentElement.scrollHeight : 0));
       fitPreview();
     });
   }
-  frame.srcdoc = html;
+  iframe.srcdoc = html;
+  fitPreview();
+}
+function showImage(box, src) {
+  const frame = stage(box);
+  frame.dataset.h = String(PAGE_H);
+  frame.innerHTML = `<img class="pvimg" src="${src}" alt="Invoice preview">`;
   fitPreview();
 }
 function requestPreview(build, delay) {
@@ -111,7 +161,7 @@ function requestPreview(build, delay) {
     const box = $('#preview');
     if (seq !== PV.seq || !box) return;
     if (r.ok && r.html) showHTML(box, r.html);
-    else if (r.ok && r.image) box.innerHTML = `<img class="pvimg" src="${r.image}" alt="Invoice preview">`;
+    else if (r.ok && r.image) showImage(box, r.image);
     else if (!r.ok) box.innerHTML = `<div class="pvempty">Preview unavailable: ${esc(r.error)}</div>`;
   }, delay);
 }
@@ -269,7 +319,9 @@ function viewDetail(entry) {
       <div class="info"><span>Project</span><span>${esc(entry.project)}</span></div>
       <div class="info"><span>Date</span><span>${esc(entry.date)}</span></div>
       <div class="info"><span>Total</span><span class="stat">${status !== 'draft' ? `<i class="dot ${status}"></i>` : ''}${esc(entry.total)}</span></div>
-      ${entry.dueISO ? `<div class="info"><span>Due</span><span>${esc(longFromISO(entry.dueISO))}${status === 'overdue' ? ' · overdue' : ''}</span></div>` : ''}</div>
+      ${entry.sentAt ? `<div class="info"><span>Sent</span><span>${esc(longFromISO(entry.sentAt))}</span></div>` : ''}
+      ${entry.dueISO ? `<div class="info"><span>Due</span><span class="${status === 'overdue' ? 'od' : ''}">${esc(longFromISO(entry.dueISO))}${status === 'overdue' ? ` · overdue ${daysBetween(entry.dueISO, today())} day${daysBetween(entry.dueISO, today()) === 1 ? '' : 's'}` : ''}</span></div>` : ''}
+      ${entry.paidAt ? `<div class="info"><span>Paid</span><span>${esc(longFromISO(entry.paidAt))}</span></div>` : ''}</div>
     ${S.history.some((e) => e.id === entry.id) ? `<p class="cap">Status</p><div class="seg" id="seg">${segment}</div>` : ''}
     <div class="bar"><button class="btn primary" id="copy">Copy email</button><button class="btn" id="pdf">Open PDF</button><button class="btn" id="rev">Show in Finder</button><button class="btn" id="edit">Edit</button><button class="btn" id="dup">Duplicate as new</button></div>
     <div class="bar"><span class="note" id="msg"></span></div>
@@ -305,6 +357,9 @@ function viewDetail(entry) {
 }
 
 // ---------- settings ----------
+const ICON_MONITOR = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+const ICON_SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const ICON_MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
 function typedValues() {
   const v = { ...S.values };
   document.querySelectorAll('[data-key]').forEach((el) => { v[el.dataset.key] = el.type === 'button' ? el.dataset.value : el.value; });
@@ -326,12 +381,12 @@ function viewSettings() {
   $('#view').innerHTML = `<div class="cols"><div>
     ${GROUPS.map(([title, keys]) => `<p class="cap">${title}</p><div class="g">${keys.map(row).join('')}</div>`).join('')}
     <p class="cap">App</p><div class="g">
-      <div class="fr"><label>Appearance</label><div style="justify-self:end" class="seg" id="appearance">
-        ${['system', 'light', 'dark'].map((a) => `<button data-a="${a}">${a[0].toUpperCase() + a.slice(1)}</button>`).join('')}</div></div>
-      <div class="fr"><label>Invoice style</label><div style="justify-self:end" class="seg" id="style">
-        ${['classic', 'modern', 'minimal'].map((a) => `<button data-a="${a}">${a[0].toUpperCase() + a.slice(1)}</button>`).join('')}</div></div>
+      <div class="fr"><label>Appearance</label><div style="justify-self:end" class="seg icons" id="appearance">
+        ${[['system', ICON_MONITOR], ['light', ICON_SUN], ['dark', ICON_MOON]].map(([a, svg]) => `<button data-a="${a}" title="${a[0].toUpperCase() + a.slice(1)}" aria-label="${a}">${svg}</button>`).join('')}</div></div>
+      <div class="fr"><label>Invoice style</label><select id="style">${['classic', 'modern', 'minimal'].map((a) => `<option value="${a}">${a[0].toUpperCase() + a.slice(1)}</option>`).join('')}</select></div>
       <div class="fr"><label>Accent colour</label><div class="swatches" id="accent">
         ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(a.name)}" style="background:#${a.hex}"></button>`).join('')}</div></div>
+      <div class="fr"><label>Font</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join('')}</select></div>
       <div class="fr"><label>Currency</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>Keep invoice history</label><button class="sw" id="keep" role="switch"></button></div>
       <div class="fr"><label>Log files</label><button class="link" id="logs" style="justify-self:end;padding:0">Open folder</button></div>
@@ -350,7 +405,7 @@ function viewSettings() {
   const paint = () => {
     $('#appearance').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === appearance));
     $('#keep').classList.toggle('on', keep);
-    $('#style').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === style));
+    $('#style').value = style;
     $('#accent').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === accent));
     $('#accent').closest('.fr').hidden = style === 'classic';
   };
@@ -360,7 +415,9 @@ function viewSettings() {
   paint();
   $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); }; });
   $('#keep').onclick = () => { keep = !keep; paint(); };
-  $('#style').querySelectorAll('button').forEach((b) => { b.onclick = () => { style = b.dataset.a; paint(); settingsPreview(); }; });
+  $('#style').onchange = () => { style = $('#style').value; paint(); settingsPreview(); };
+  $('#font').value = S.values.FONT || '';
+  $('#font').onchange = settingsPreview;
   $('#accent').querySelectorAll('button').forEach((b) => { b.onclick = () => { accent = b.dataset.a; paint(); settingsPreview(); }; });
   $('#view').addEventListener('input', settingsPreview);
   const msg = $('#msg');
@@ -382,7 +439,7 @@ function viewSettings() {
     document.querySelectorAll('input[data-key]').forEach((el) => { values[el.dataset.key] = el.value; });
     values.APPEARANCE = appearance;
     values.CURRENCY = $('#currency').value;
-    values.STYLE = style; values.ACCENT = accent;
+    values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value;
     values.KEEP_HISTORY = keep ? 'on' : 'off';
     return values;
   };
