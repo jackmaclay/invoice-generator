@@ -43,18 +43,18 @@ Payments and part payments, quotes to invoice, recurring drafts, income summary 
 
 ## Future features (gaps vs Manta, github.com/hql287/Manta, checked 2026-11-06)
 
-Built on branches in `.claude/worktrees/future-features`, not merged. They stack, so merging `feat/cross-platform` brings in all four:
+Built on branches in `.claude/worktrees/future-features`, not merged. They sit on `main` with accounting merged (re-merged 2026-11-06) and stack, so merging `feat/cli-compat` brings in all of them:
 
-- `feat/form-polish` (from main): logo upload, drag to reorder lines, hide client address or project from the form.
-- `feat/templates` (from main): bold and compact styles, text size, closing line.
-- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Emails stay English.
+- `feat/form-polish`: logo upload, drag to reorder lines, hide client address or project from the form.
+- `feat/templates`: bold and compact styles, text size, closing line.
+- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Translated: sidebar, new document form, a document's page with payments and sheets, Settings. Emails stay English.
 - `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems).
+- `feat/cli-compat` (cross-platform + `cli-mode`): the CLI and MCP server with the logo, language, style, text size, closing line and hidden project honoured (`src/logo.js`, `src/ops.js`). Merge this one if `cli-mode` is going in too; otherwise merge `feat/cross-platform`.
 
-Still to build, and they need `accounting-ui` merged first because they sit on its payments and status code:
+Still to build (now unblocked, accounting is in `main`):
 
 - Receipts: a fourth document type, a receipt for a paid invoice.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
-
-Merging these with `accounting-ui` will conflict in `renderer.js`, `app.css`, `src/invoice.js`, `src/config.js` and the tests. Resolve when the second of the two lands.
+- Translations: the Overview, Overdue, Expenses, Clients and Repeating pages and the reminder editor (`renderer.js`, `PAGES`) still read English in other languages.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
