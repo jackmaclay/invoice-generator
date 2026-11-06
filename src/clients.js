@@ -47,6 +47,10 @@ function createClients(dir) {
         if (v && !/^\d+(\.\d+)?$/.test(v)) throw new Error(`${f === 'rate' ? 'Rate' : 'Terms'} must be a number`);
         clean[f] = v;
       }
+      if (typeof patch.billTo === 'string' && patch.billTo.trim() && keyOf(patch.billTo) !== key) {
+        if (read().some((c) => c.key === keyOf(patch.billTo))) throw new Error('A client with that name exists');
+        clean.billTo = patch.billTo.trim(); clean.key = keyOf(patch.billTo);
+      }
       write(read().map((c) => (c.key === key ? { ...c, ...clean } : c)));
     },
     remove(billTo) {
