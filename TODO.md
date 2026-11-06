@@ -7,27 +7,54 @@ Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 - Sidebar: floating panel now (options page 3B). Jack may switch to the icon rail (3C).
 - Data folder: history and clients are in `<Invoices>/_app-data`. Move to the app's own folder later via `dataDir()` in `main.js`.
 - Release v1.0.0: the Developer ID Application certificate is installed (team N3TQLP6JGY) and a notarised, stapled app was built once. Still to do: make a new app-specific password (Apple limited verification codes, try again later), revoke the old one, then in `/Users/jackm/Coding/Apps/Computer/invoice-release` run `npm run build` with `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD` exported. This rebuild adds a signed dmg and the bundle ID `dev.jdmm.invoice`. Check the app and the dmg with `spctl`, then tag `v1.0.0` and push `main` with the tag. Commits `a227348`, `18e3200` and `059ed29` on `main` are not pushed yet.
+- Marketing: ideas in `docs/marketing.md`; blocked on the notarised build. Nothing posted.
+- Tip link: plan in `docs/tip-link-plan.md`. Jack is making a Revolut Business link (customer sets the price, accept multiple payments on); waiting on the URL; then a Settings row plus an `openExternal` handler in `main.js`.
 - Unchecked: the glass sidebar in the running app (screenshots don't capture vibrancy), Copy email pasted into Gmail, and the PDF opening from a past-invoice page.
 
-## Accounting features (scope, not started)
+## Accounting release checklist (before bumping the version and deploying `accounting-ui`)
 
-Jack asked whether this is QuickBooks. It is not: it is an invoice maker with history. These are the next steps if it grows, in order. Local only, no accounts, no network.
+Done by Jack on 2026-11-06 in the dev app: part-paid invoice, quote conversion, credit note, Type dropdown. Still to do, in the dev app (`npm run dev` in `.claude/worktrees/accounting-ui`, demo data in `.dev/`):
 
-1. Payments and recurring: partial payments with date and method, balance due, a "part paid" status; recurring invoices (weekly or monthly) that create a draft for review; quotes that convert to an invoice.
-2. Income summary: totals by month, client and UK tax year (6 April to 5 April), outstanding versus paid versus overdue, CSV export.
-3. Clients: stored contact email, default rate, payment terms and notes per client.
-4. Overdue chasing: an overdue list and reminder emails at set intervals, using the existing Copy email builder.
-5. Expenses: date, category, amount, VAT and a receipt copied into the app's data folder; profit is income minus expenses; CSV export.
-6. Credit notes and void.
+- [ ] Record payment is a full-width green row. A bad amount (try `abc`) shows red text under the table and the button shakes. A negative amount says to use Issue credit note.
+- [ ] Paying more than the balance opens the "more than is owed" sheet. Cancel does nothing, Record anyway records it, and with the tickbox it also makes a credit note draft for the extra.
+- [ ] Void opens a centred sheet (Cancel, Void), Restore works. Voided invoices are struck through in the sidebar. Delete removes the invoice and its PDF. Escape cancels; Enter on a red sheet picks Cancel.
+- [ ] Settings: each follow-up reminder opens a full page; variable buttons insert at the cursor; Save, Use default and Back work; Copy reminder on Overdue uses your text.
+- [ ] Clients: rows collapse tidily; Edit opens Name, Company and the other fields; renaming works. The New invoice page has separate Name and Company boxes and still fills a known client.
+- [ ] Preview: outlined, fits the page height with no empty space, the 200% zoom scrolls only the preview, the full-screen button fills the main area, and the X or Escape closes it.
+- [ ] New: Repeating is one line per schedule; click a line for the lines, Pause or Resume, Stop repeating. New repeating invoice with a template picks from existing invoices and the date follows the frequency. Review and save a draft makes a PDF.
+- [ ] Overview: switch between tax years and All time; export both CSVs and open them in Numbers (nothing reads as a formula).
+- [ ] Overdue: the overdue invoice is listed, Copy reminder pastes cleanly into a Mail draft and reads right, Mark reminder sent bumps the count.
+- [ ] Expenses: add one with a receipt through Choose file…, open the receipt, delete the expense (the receipt copy goes too).
+- [ ] Clients: edit rate and terms; a new document for that client picks them up.
+- [ ] Light mode, dark mode, and the window at its smallest size.
+- [ ] Back up `<Invoices>/_app-data`, then `npm run build` and open your real history in the built app. Check Overview totals against what you expect.
+- [ ] Commit `accounting-ui`, merge `main` into it, bump `package.json` (1.0.0 now). The CLI session merges `accounting-ui` after that.
+
+## Payments and status flow (rethink)
+
+The Draft, Sent, Paid switch and the Payments list are two ways to say the same thing and feel janky together. Jack: "I don't hate it but there must be a better way." Ideas to weigh: drop the Paid button and make payments the only way to get to paid; make Sent a button that stamps the date rather than a switch; show one status line derived from sent date, payments and due date; "Mark paid" as a one-click shortcut that records a payment for the balance.
+
+## Accounting features (built on `accounting-ui`, not merged)
+
+Payments and part payments, quotes to invoice, recurring drafts, income summary by month/client/tax year with CSV, per-client details, overdue list with reminder emails, expenses with receipts and profit, credit notes and void. See README, Accounting.
+
+- Unchecked: the new pages in the running app against real data, the Choose file dialog for receipts (not driven by tests), Copy reminder pasted into Gmail.
+- Open: expenses use the gross amount (right for a business not registered for VAT); a VAT-registered business would want net. Quotes are valid for a fixed 30 days (no setting yet). Credit notes only apply to the invoice they name.
 
 ## Future features (gaps vs Manta, github.com/hql287/Manta, checked 2026-11-06)
 
-- Logo: upload an SVG or image logo that shows on the invoice and PDF.
+Built on branches in `.claude/worktrees/future-features`, not merged. They stack, so merging `feat/cross-platform` brings in all four:
+
+- `feat/form-polish` (from main): logo upload, drag to reorder lines, hide client address or project from the form.
+- `feat/templates` (from main): bold and compact styles, text size, closing line.
+- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Emails stay English.
+- `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems).
+
+Still to build, and they need `accounting-ui` merged first because they sit on its payments and status code:
+
 - Receipts: a fourth document type, a receipt for a paid invoice.
-- Reorder lines: drag and drop work lines.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
-- Form fields: turn optional form fields on or off and save as the default.
-- Translations: interface in other languages.
-- Windows and Linux builds (Mac only now).
+
+Merging these with `accounting-ui` will conflict in `renderer.js`, `app.css`, `src/invoice.js`, `src/config.js` and the tests. Resolve when the second of the two lands.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.

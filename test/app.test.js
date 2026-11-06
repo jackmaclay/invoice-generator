@@ -238,3 +238,192 @@ test('bold and compact styles, text size and the closing line change the invoice
   assert.match(cfg.validate({ TEXT_SIZE: 'huge' }), /text size/i);
   assert.match(cfg.validate({ CLOSING_NOTE: 'x'.repeat(81) }), /80/);
 });
+
+// ---------- accounting features ----------
+const acc = require('../src/accounts');
+const { toCSV } = require('../src/csv');
+const { summarise, taxYearOf, events } = require('../src/summary');
+const rec = require('../src/recurring');
+const { createExpenses, validate: validateExpense } = require('../src/expenses');
+const { invoiceHTML } = require('../src/invoice');
+
+const entry = (over = {}) => ({
+  id: 'i1', createdAt: '2026-11-05T10:00:00Z', kind: 'invoice', number: 'AL-2026-001', billTo: 'Jane Smith, Acme Ltd', project: 'Site', date: '5 November 2026',
+  totalPence: 10000, dueISO: '2026-11-19', status: 'sent', data: { ...data(), lines: [{ date: '03/11/2026', description: 'Build', hours: '5', rate: '20' }] }, ...over,
+});
+
+test('payments: balance follows part payments, settle moves status', () => {
+  const e = entry({ payments: [{ id: 'p1', date: '2026-11-10', amount: 4000, method: 'Cash' }] });
+  assert.equal(acc.paidPence(e), 4000);
+  assert.equal(acc.balancePence(e), 6000);
+  assert.equal(effectiveStatus(e, '2026-11-12'), 'part');
+  assert.equal(effectiveStatus(e, '2026-11-25'), 'overdue');
+  assert.deepEqual(acc.settle(e, 0, '2026-11-12'), {});
+  const full = { ...e, payments: [...e.payments, { id: 'p2', date: '2026-11-15', amount: 6000, method: 'Card' }] };
+  assert.deepEqual(acc.settle(full, 0, '2026-11-16'), { status: 'paid', sentAt: '2026-11-16', paidAt: '2026-11-15' });
+  const undone = { ...full, status: 'paid', payments: [full.payments[0]] };
+  assert.equal(acc.settle(undone, 0, '2026-11-16').status, 'sent');
+});
+
+test('payments: an old entry marked paid before payments existed counts as paid in full', () => {
+  const e = entry({ status: 'paid', paidAt: '2026-11-12' });
+  assert.equal(acc.balancePence(e), 0);
+  assert.equal(acc.paymentsOf(e)[0].amount, 10000);
+});
+
+test('credit notes reduce the balance of the invoice they name, and void documents owe nothing', () => {
+  const credit = entry({ id: 'c1', kind: 'credit', number: 'CNAL-2026-001', totalPence: -2500, data: { ...data(), kind: 'credit', credit_for: 'AL-2026-001' } });
+  const credits = acc.creditsByNumber([entry(), credit]);
+  assert.equal(credits.get('AL-2026-001'), 2500);
+  assert.equal(acc.balancePence(entry(), 2500), 7500);
+  assert.equal(effectiveStatus(entry({ voided: true })), 'void');
+  assert.equal(acc.balancePence(entry({ voided: true })), 0);
+  assert.equal(effectiveStatus(credit), 'credit');
+  assert.equal(effectiveStatus(entry({ kind: 'quote', status: 'sent', dueISO: '2020-01-01' }), '2026-11-05'), 'sent');
+  assert.equal(effectiveStatus(entry({ kind: 'quote', convertedTo: 'X' })), 'converted');
+  assert.equal(effectiveStatus(entry({ totalPence: 2500 }), '2026-11-05', 2500), 'paid');
+});
+
+test('csv: quotes, newlines and formula-looking text are made safe, numbers keep 2 decimals', () => {
+  const out = toCSV(['a', 'b'], [['=SUM(A1)', 'x, "y"'], ['plain', -12.5], ['+1', 'two\nlines']]);
+  assert.equal(out, "a,b\r\n'=SUM(A1),\"x, \"\"y\"\"\"\r\nplain,-12.50\r\n'+1,\"two\nlines\"\r\n");
+});
+
+test('tax year runs 6 April to 5 April', () => {
+  assert.equal(taxYearOf('2026-04-05'), '2025/26');
+  assert.equal(taxYearOf('2026-04-06'), '2026/27');
+  assert.equal(taxYearOf('2027-01-01'), '2026/27');
+  assert.equal(taxYearOf('2026-12-31'), '2026/27');
+});
+
+test('summary: invoiced, received, expenses, owed and credit notes by period', () => {
+  const paid = entry({ id: 'a', number: 'AL-2026-001', status: 'paid', payments: [{ id: 'p', date: '2026-11-12', amount: 10000, method: 'Bank transfer' }] });
+  const owing = entry({ id: 'b', number: 'AL-2026-002', date: '1 March 2026', data: { ...entry().data, date: '1 March 2026' }, totalPence: 5000, dueISO: '2026-03-15', payments: [] });
+  const draft = entry({ id: 'd', number: 'AL-2026-003', status: 'draft', totalPence: 99900 });
+  const voided = entry({ id: 'v', number: 'AL-2026-004', voided: true, totalPence: 77700 });
+  const quote = entry({ id: 'q', number: 'QAL-2026-001', kind: 'quote', totalPence: 88800 });
+  const credit = entry({ id: 'c', kind: 'credit', number: 'CNAL-2026-001', totalPence: -1000, data: { ...entry().data, kind: 'credit', credit_for: 'AL-2026-002', date: '2 November 2026' } });
+  const list = [paid, owing, draft, voided, quote, credit];
+  const exp = [{ date: '2026-11-02', amount: 2000 }, { date: '2026-02-01', amount: 500 }];
+  const now = summarise(list, exp, { today: '2026-11-20', period: '2026/27' });
+  assert.equal(now.invoiced, 10000 - 1000);
+  assert.equal(now.received, 10000);
+  assert.equal(now.expenses, 2000);
+  assert.equal(now.profit, 8000);
+  assert.equal(now.outstanding, 5000 - 1000);
+  assert.equal(now.overdue, 5000 - 1000);
+  assert.deepEqual(now.months.map((m) => m.key), ['2026-11']);
+  const all = summarise(list, exp, { today: '2026-11-20', period: 'all' });
+  assert.equal(all.invoiced, 10000 + 5000 - 1000);
+  assert.equal(all.expenses, 2500);
+  assert.ok(all.years.includes('2025/26') && all.years.includes('2026/27'));
+  assert.equal(events(list).filter((e) => e.type === 'Payment').length, 1);
+});
+
+test('recurring: months keep their day where they can, weekly adds 7, drafts get their own date', () => {
+  assert.equal(rec.advance({ every: 'monthly', next: '2026-01-31', anchor: 31 }).next, '2026-02-28');
+  assert.equal(rec.advance({ every: 'monthly', next: '2026-02-28', anchor: 31 }).next, '2026-03-31');
+  assert.equal(rec.advance({ every: 'monthly', next: '2026-12-15', anchor: 15 }).next, '2027-01-15');
+  assert.equal(rec.advance({ every: 'weekly', next: '2026-12-28' }).next, '2027-01-04');
+  const draft = rec.buildDraft({ id: 's1', billTo: 'Jane Smith, Acme Ltd', address: '', project: 'Retainer', lines: [{ description: 'Hosting', hours: '2', rate: '10' }] },
+    '2026-12-01', 'AL-2026-009', profile());
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.pdf, null);
+  assert.equal(draft.total, '£20.00');
+  assert.equal(draft.data.date, '1 December 2026');
+  assert.equal(draft.dueISO, '2026-12-15');
+  assert.equal(draft.data.lines[0].date, '01/12/2026');
+});
+
+test('history keeps several drafts that have no file yet', () => {
+  const h = createHistory(tmp());
+  h.add({ ...entry({ id: 'x1', number: 'AL-1' }), pdf: null });
+  h.add({ ...entry({ id: 'x2', number: 'AL-2' }), pdf: null });
+  assert.equal(h.list().length, 2);
+});
+
+test('numbers skip drafts that exist only in history', () => {
+  process.env.INVOICE_OUT = tmp();
+  assert.equal(gen.nextNumber('AL', 2026, ['AL-2026-001', 'AL-2026-002', 'QAL-2026-009']), 'AL-2026-003');
+  assert.equal(gen.nextNumber('QAL', 2026, ['QAL-2026-009']), 'QAL-2026-010');
+});
+
+test('client terms override the profile terms for the due date', () => {
+  assert.equal(gen.dueISO({ date: '5 November 2026', terms: '30' }, { PAYMENT_TERMS_DAYS: '14' }), '2026-12-05');
+  assert.equal(gen.dueISO({ date: '5 November 2026', terms: '' }, { PAYMENT_TERMS_DAYS: '14' }), '2026-11-19');
+});
+
+test('clients: saving a document keeps contact details, the Clients page edits them', () => {
+  const c = createClients(tmp());
+  c.upsert({ billTo: 'Jane Smith, Acme Ltd', address: '1 High St', prefix: 'AL' });
+  c.save('Jane Smith, Acme Ltd', { email: 'jane@example.com', rate: '45', terms: '30', notes: 'Pays late' });
+  c.upsert({ billTo: 'jane smith, acme ltd', address: '', prefix: '' });
+  const [x] = c.list();
+  assert.deepEqual([x.email, x.rate, x.terms, x.notes, x.prefix, x.address], ['jane@example.com', '45', '30', 'Pays late', 'AL', '1 High St']);
+  assert.throws(() => c.save('Jane Smith, Acme Ltd', { rate: 'lots' }), /number/);
+  assert.throws(() => c.save('Nobody', { email: 'x' }), /not found/);
+});
+
+test('expenses: validated, receipt copied into the data folder, removed with the expense', () => {
+  const dir = tmp();
+  const store = createExpenses(dir);
+  assert.match(validateExpense({ date: '2026-11-01', category: 'Nope', amount: 100, vat: 0 }), /category/);
+  assert.match(validateExpense({ date: '2026-11-01', category: 'Software', amount: 100, vat: 200 }), /VAT/);
+  const src = path.join(tmp(), 'shot.pdf');
+  fs.writeFileSync(src, '%PDF-1.4');
+  const x = store.add({ date: '2026-11-01', category: 'Software', description: 'Editor', amount: 1200, vat: 200 }, src);
+  assert.ok(fs.existsSync(store.receiptPath(x)));
+  assert.ok(store.receiptPath(x).startsWith(path.join(dir, 'receipts')));
+  assert.throws(() => store.add({ date: '2026-11-01', category: 'Software', amount: 100, vat: 0 }, path.join(tmp(), 'x.exe')), /PDF or image/);
+  store.remove(x.id);
+  assert.equal(store.list().length, 0);
+  assert.ok(!fs.existsSync(store.receiptPath(x)));
+});
+
+test('documents: quote and credit note layouts, invoice layout unchanged', () => {
+  const cfg1 = profile();
+  const inv = invoiceHTML(data(), cfg1);
+  assert.match(inv, /<h1>INVOICE<\/h1>/);
+  assert.match(inv, /Payment details/);
+  const q = invoiceHTML({ ...data(), kind: 'quote', number: 'QAL-2026-001' }, cfg1);
+  assert.match(q, /<h1>QUOTE<\/h1>/);
+  assert.match(q, /Valid until:<\/td><td>5 December 2026/);
+  assert.ok(!q.includes('Payment details'));
+  const c = invoiceHTML({ ...data(), kind: 'credit', number: 'CNAL-2026-001', credit_for: 'AL-2026-001', lines: [{ date: '03/11/2026', description: 'Build', hours: '8', rate: '-20' }] }, cfg1);
+  assert.match(c, /<h1>CREDIT NOTE<\/h1>/);
+  assert.match(c, /Credit for invoice:<\/td><td>AL-2026-001/);
+  assert.match(c, /-£160\.00/);
+  assert.ok(!c.includes('Payment details'));
+});
+
+test('emails: quote, credit note and the three reminders', () => {
+  const q = gen.buildEmail({ ...data(), kind: 'quote', number: 'QAL-2026-001' }, 25950, profile(), 'Test Person');
+  assert.equal(q.subject, 'Quote QAL-2026-001 - Site <v2>');
+  assert.match(q.text, /Valid until: 5 December 2026/);
+  const c = gen.buildEmail({ ...data(), kind: 'credit', number: 'CN-1', credit_for: 'AL-2026-001' }, -5000, profile(), 'Test Person');
+  assert.match(c.text, /Credit: £50\.00/);
+  assert.match(c.text, /For invoice: AL-2026-001/);
+  const opts = (level) => ({ level, dueISO: '2026-11-19', daysOverdue: 30 });
+  const r1 = gen.buildReminder(data(), 6000, profile(), 'Test Person', opts(1));
+  const r3 = gen.buildReminder(data(), 6000, profile(), 'Test Person', opts(3));
+  assert.equal(r1.subject, 'Reminder: invoice AL-2026-001');
+  assert.equal(r3.subject, 'Final reminder: invoice AL-2026-001');
+  assert.match(r1.text, /Amount outstanding: £60\.00/);
+  assert.match(r3.text, /30 days overdue/);
+  for (const e of [q, c, r1, r3]) assert.ok(!e.text.includes('—') && !e.html.includes('—'));
+});
+
+test('an overpayment can come back as a credit note draft with no PDF', () => {
+  const e = entry({ totalPence: 10000, data: { ...entry().data, bill_to_address: '1 High Street' } });
+  const draft = acc.creditDraft(e, 2550, 'CNAL-2026-001', '2026-11-20');
+  assert.equal(draft.kind, 'credit');
+  assert.equal(draft.pdf, null);
+  assert.equal(draft.totalPence, -2550);
+  assert.equal(draft.total, '-£25.50');
+  assert.equal(draft.data.credit_for, 'AL-2026-001');
+  assert.equal(draft.data.date, '20 November 2026');
+  assert.equal(acc.creditsByNumber([e, draft]).get('AL-2026-001'), 2550);
+  const paid = { ...e, status: 'sent', payments: [{ id: 'p', date: '2026-11-20', amount: 12550, method: 'Cash' }] };
+  assert.equal(acc.balancePence(paid), 0);
+  assert.equal(acc.settle(paid, 0, '2026-11-20').status, 'paid');
+});
