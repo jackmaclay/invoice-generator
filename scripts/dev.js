@@ -5,7 +5,6 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { buildTemplate } = require('../test/fixture');
 
 const root = path.join(__dirname, '..');
 const dev = path.join(root, '.dev');
@@ -32,7 +31,6 @@ function start() {
       INVOICE_DEV: '1',
       INVOICE_USERDATA: userdata,
       INVOICE_OUT: path.join(dev, 'invoices'),
-      INVOICE_TEMPLATE: path.join(dev, 'template.docx'),
       INVOICE_LOG: path.join(dev, 'logs'),
     },
   });
@@ -50,5 +48,5 @@ for (const target of ['main.js', 'preload.js', 'src']) {
   fs.watch(path.join(root, target), { recursive: true }, restart);
 }
 
-buildTemplate(path.join(dev, 'template.docx')).catch(() => {}).finally(start);
+start();
 console.log('Invoice dev: data in .dev/. UI edits reload, main/src edits restart. Ctrl+C to stop.');

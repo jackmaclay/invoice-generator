@@ -6,10 +6,11 @@ const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 contextBridge.exposeInMainWorld('api', {
   getConfig: call('config:get'),
   saveConfig: call('config:save'),
-  templateDetails: call('config:template'),
   nextNumber: call('invoice:next'),
   generate: call('invoice:generate'),
   openLogs: call('app:logs'),
+  restart: call('app:restart'),
+  onUpdateReady: (callback) => ipcRenderer.on('update:ready', () => callback()),
   previewHtml: call('preview:html'),
   previewPdf: call('preview:pdf'),
   history: call('history:list'),

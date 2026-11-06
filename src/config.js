@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-// Blank values leave the template's own text alone. Sensitive values are masked
+// Sensitive values are masked
 // whenever they are sent to the window and encrypted at rest when the OS allows it.
 const CURRENCIES = [
   { code: 'GBP', symbol: '£', name: 'Pound sterling' }, { code: 'USD', symbol: '$', name: 'US dollar' },

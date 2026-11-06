@@ -12,7 +12,7 @@ npm run build      sign and package into dist/ (dmg and zip); add --dir for just
 npm run dev         run from source with made-up data in .dev/ (UI edits reload, other edits restart); never touches real data or the keychain
 npm run hotfix      copy index.html, app.css and renderer.js into the installed app; quit and reopen to apply (main.js, preload.js and src/ changes, including the invoice layout, need a build)
 npm run icon       rebuild build/icon.icns from build/icon.svg
-npx electron test/shot.js <dir>   drive the app against a fake template and save screenshots
+npx electron test/shot.js <dir>   drive the app against scratch folders and save screenshots
 ```
 
 ## Using it
@@ -24,13 +24,12 @@ npx electron test/shot.js <dir>   drive the app against a fake template and save
 - Save writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.pdf`, then opens the invoice in the sidebar.
 - Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
 - Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
-- Settings: name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal) and accent colour, currency (pound, dollar, euro, yen and more), history on or off, open the log folder, version.
+- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal) and accent colour, currency (pound, dollar, euro, yen and more), history on or off, open the log folder, version.
 
 ## The invoice
 
 `src/invoice.js` builds one HTML document from the form and Settings. The window shows that HTML as the live preview, and the saved PDF is the same HTML printed by Electron (`src/pdf.js`, A4), so the two cannot differ. A saved invoice's page shows its PDF. Half-typed lines never break the preview. A line with an amount and no hours or rate is a flat fee. A long invoice runs onto more pages in the PDF; the preview shows it as one tall page.
 
-Word is not used. An old `template.docx` (`~/Documents/Work/Invoices/template.docx`, override with `INVOICE_TEMPLATE`) is only read by Settings, Import from template, to copy the name and bank details.
 
 ## Where data lives
 
@@ -42,6 +41,10 @@ Word is not used. An old `template.docx` (`~/Documents/Work/Invoices/template.do
 ## Styles
 
 Classic: serif, bordered table. Modern: sans, the work-table header filled with the accent colour. Minimal: sans, accent-coloured header text over a thin rule. Style, accent colour and currency are in Settings, and the preview follows them.
+
+## Updates
+
+The packaged app watches its own files. When a newer build lands in the same place (`npm run build`) or UI files are hotfixed (`npm run hotfix`), and they have stopped changing for a few seconds, an "Update available" toast appears with a Restart button. Restart relaunches into the new copy; drafts and settings are saved first. Not shown under `npm run dev` or in tests. The copy running when the watcher was first added has to be restarted by hand once.
 
 ## Logging
 

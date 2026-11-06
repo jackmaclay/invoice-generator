@@ -4,8 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const JSZip = require('jszip');
-const { buildTemplate } = require('./fixture');
 const gen = require('../src/generator');
 const cfg = require('../src/config');
 const { createHistory } = require('../src/history');
@@ -21,8 +19,6 @@ const data = () => ({
   number: 'AL-2026-001', date: '5 November 2026', bill_to: 'Jane Smith, Acme & Co', bill_to_address: '1 High Street\nTown', project: 'Site <v2>',
   lines: [{ date: '03/11/2026', description: 'Build', hours: '8', rate: '20' }, { date: '04/11/2026', description: 'Fee', amount: '99.5' }],
 });
-const documentXml = async (docx) => (await JSZip.loadAsync(fs.readFileSync(docx))).file('word/document.xml').async('string');
-const textOf = (xml) => [...xml.matchAll(/<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/gs)].map((m) => m[1]);
 
 test('money and totals use pence, not floats', () => {
   assert.equal(gen.money(123456), '£1,234.56');
@@ -44,12 +40,6 @@ test('status: sent turns overdue after the due date, paid never does', () => {
   assert.equal(effectiveStatus({ status: 'sent', dueISO: '2026-11-10' }, '2026-11-05'), 'sent');
   assert.equal(effectiveStatus({ status: 'paid', dueISO: '2026-11-01' }, '2026-11-05'), 'paid');
   assert.equal(effectiveStatus({}, '2026-11-05'), 'draft');
-});
-
-test('template details read the name and bank details', async () => {
-  const dir = tmp();
-  const details = await gen.templateDetails(await buildTemplate(path.join(dir, 't.docx')));
-  assert.deepEqual(details, { NAME: 'Test Person', ACCOUNT_NAME: 'Test Account', ACCOUNT_NUMBER: '12345678', SORT_CODE: '11-22-33' });
 });
 
 test('invoice numbers continue from files already in the folder', () => {
@@ -215,4 +205,19 @@ test('font setting changes the invoice font, ignores unknown values, and validat
   assert.ok(!invoiceHTML(data(), { ...profile(), FONT: 'Comic Sans' }).includes('Comic Sans'));
   assert.match(cfg.validate({ FONT: 'Comic Sans' }), /font/i);
   assert.equal(cfg.validate({ FONT: 'Arial' }), null);
+});
+
+test('update watcher fires once, only after changed files stay still', async () => {
+  const { watchForUpdate } = require('../src/updates');
+  const file = path.join(tmp(), 'app.asar');
+  fs.writeFileSync(file, 'v1');
+  let fired = 0;
+  const stop = watchForUpdate([file], () => { fired += 1; }, { intervalMs: 20, stableTicks: 2 });
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(fired, 0);
+  fs.writeFileSync(file, 'v2');
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(fired, 1);
+  stop();
 });

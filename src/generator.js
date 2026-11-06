@@ -2,21 +2,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
-const JSZip = require('jszip');
 const { FIELDS } = require('./config');
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const INVOICES = path.join(os.homedir(), 'Documents', 'Work', 'Invoices');
-const templatePath = () => process.env.INVOICE_TEMPLATE || path.join(INVOICES, 'template.docx');
 const outRoot = () => process.env.INVOICE_OUT || INVOICES;
-
-// Match <w:t> and <w:t attr...> only. <w:t[^>]*> would also match <w:tc> and <w:tcPr>.
-const TEXT = /<w:t(?:\s[^>]*)?>(.*?)<\/w:t>/gs;
-const TABLE = /<w:tbl>.*?<\/w:tbl>/gs;
-const PARA = /<w:p[ >].*?<\/w:p>/gs;
-const ROW = /<w:tr[ >].*?<\/w:tr>/gs;
-const CELL = /<w:tc>.*?<\/w:tc>/gs;
 
 const escapeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -64,32 +54,6 @@ function buildLines(lines) {
       hours !== null ? hoursText(hours) : '', rate !== null ? money(Math.round(rate * 100)) : '', money(amount)]);
   }
   return { rows, total, totalHours };
-}
-
-const textOf = (fragment) => [...fragment.matchAll(TEXT)].map((m) => m[1]).join('');
-
-function paymentRows(table) {
-  return (table.match(ROW) || []).map((row) => {
-    const cells = row.match(CELL);
-    return { label: textOf(cells[0]), cell: cells[1], row };
-  });
-}
-
-async function readDocument(template) {
-  const zip = await JSZip.loadAsync(fs.readFileSync(template));
-  return { zip, xml: await zip.file('word/document.xml').async('string') };
-}
-
-async function templateDetails(template = templatePath()) {
-  const { xml } = await readDocument(template);
-  const head = xml.slice(0, xml.indexOf('<w:tbl>'));
-  const pay = Object.fromEntries(paymentRows(xml.match(TABLE)[3]).map((r) => [r.label, textOf(r.cell)]));
-  return {
-    NAME: textOf(head.match(PARA)[1]),
-    ACCOUNT_NAME: pay['Account name:'] || '',
-    ACCOUNT_NUMBER: pay['Account number:'] || '',
-    SORT_CODE: pay['Sort code:'] || '',
-  };
 }
 
 function paymentExtras(data, config) {
@@ -168,6 +132,6 @@ function buildEmail(data, total, config, sender) {
 }
 
 module.exports = {
-  FIELDS, setCurrency, money, longDate, slug, buildLines, templateDetails, nextNumber, generate, buildEmail,
-  paymentExtras, outRoot, templatePath, firstName, parseLongDate, dueISO, isoDate,
+  FIELDS, setCurrency, money, longDate, slug, buildLines, nextNumber, generate, buildEmail,
+  paymentExtras, outRoot, firstName, parseLongDate, dueISO, isoDate,
 };

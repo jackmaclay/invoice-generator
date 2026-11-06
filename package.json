@@ -2,7 +2,7 @@
   "name": "invoice-generator",
   "productName": "Invoice",
   "version": "1.0.0",
-  "description": "Fill a Word invoice template, export a PDF, and copy the matching client email",
+  "description": "Make invoices as PDFs, remember clients and past invoices, and copy the matching client email",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -14,9 +14,6 @@
   },
   "license": "MIT",
   "private": true,
-  "dependencies": {
-    "jszip": "^3.10.1"
-  },
   "devDependencies": {
     "electron": "^45.2.3",
     "electron-builder": "^26.18.0"

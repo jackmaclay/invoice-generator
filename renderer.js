@@ -69,6 +69,7 @@ async function reload() {
 }
 
 function go(view, id = null) {
+  if (S.flush) { S.flush(); S.flush = null; }
   clearTimeout(PV.timer); PV.seq += 1; PV.zoom = 1;
   S.collect = null;
   S.view = view;
@@ -392,7 +393,7 @@ function viewSettings() {
       <div class="fr"><label>Log files</label><button class="link" id="logs" style="justify-self:end;padding:0">Open folder</button></div>
       <div class="fr"><label>Version</label><span style="justify-self:end;color:var(--dim, inherit)">${esc(S.version || '')}</span></div>
       <div class="fr"><label>History</label><button class="link" id="clear" style="justify-self:end;padding:0">Clear history</button></div></div>
-    <div class="bar"><button class="btn primary" id="save">Save</button><button class="btn" id="tpl">Import from template</button><span class="note" id="msg"></span></div>
+    <div class="bar"><span class="note" id="msg"></span></div>
   </div><div class="preview" id="preview"></div></div>`;
   for (const k of Object.keys(by)) {
     const el = document.querySelector(`[data-key="${k}"]`);
@@ -413,26 +414,19 @@ function viewSettings() {
   $('#currency').onchange = () => { settingsPreview(); };
   $('#logs').onclick = () => api.openLogs();
   paint();
-  $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); }; });
-  $('#keep').onclick = () => { keep = !keep; paint(); };
-  $('#style').onchange = () => { style = $('#style').value; paint(); settingsPreview(); };
+  $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); S.queueSave(0); }; });
+  $('#keep').onclick = () => { keep = !keep; paint(); S.queueSave(0); };
+  $('#style').onchange = () => { style = $('#style').value; paint(); settingsPreview(); S.queueSave(0); };
   $('#font').value = S.values.FONT || '';
   $('#font').onchange = settingsPreview;
-  $('#accent').querySelectorAll('button').forEach((b) => { b.onclick = () => { accent = b.dataset.a; paint(); settingsPreview(); }; });
-  $('#view').addEventListener('input', settingsPreview);
+  $('#accent').querySelectorAll('button').forEach((b) => { b.onclick = () => { accent = b.dataset.a; paint(); settingsPreview(); S.queueSave(0); }; });
+  $('#view').addEventListener('input', () => { settingsPreview(); S.queueSave(600); });
   const msg = $('#msg');
   const clear = $('#clear');
   clear.onclick = async () => {
     if (clear.dataset.armed !== '1') { clear.dataset.armed = '1'; clear.textContent = 'Click again to clear'; return; }
     await api.clearHistory(); await reload(); renderSide(); clear.dataset.armed = ''; clear.textContent = 'Clear history';
     msg.className = 'note ok'; msg.textContent = 'History cleared';
-  };
-  $('#tpl').onclick = async () => {
-    const r = await api.templateDetails();
-    if (!r.ok) { msg.className = 'note err'; msg.textContent = r.error; return; }
-    for (const [k, v] of Object.entries(r.values)) { const el = document.querySelector(`[data-key="${k}"]`); if (el && v) el.value = v; }
-    settingsPreview();
-    msg.className = 'note'; msg.textContent = 'Imported. Press Save to keep it.';
   };
   S.collect = () => {
     const values = {};
@@ -443,15 +437,35 @@ function viewSettings() {
     values.KEEP_HISTORY = keep ? 'on' : 'off';
     return values;
   };
-  $('#save').onclick = async () => {
-    const r = await api.saveConfig(S.collect());
-    if (!r.ok) { msg.className = 'note err'; msg.textContent = r.error; return; }
-    await reload(); renderSide(); viewSettings();
-    const m = $('#msg'); m.className = 'note ok'; m.textContent = 'Saved';
+  // Settings save themselves: text after a short pause, switches and menus straight away.
+  let timer = null;
+  let chain = Promise.resolve();
+  let fade = null;
+  const persist = () => {
+    const values = S.collect();
+    chain = chain.then(async () => {
+      const r = await api.saveConfig(values);
+      const m = $('#msg');
+      if (!r.ok) { if (m) { m.className = 'note err'; m.textContent = r.error; } return; }
+      await reload(); renderSide();
+      const m2 = $('#msg');
+      if (m2) { m2.className = 'note ok'; m2.textContent = 'Saved'; clearTimeout(fade); fade = setTimeout(() => { const n = $('#msg'); if (n && n.textContent === 'Saved') n.textContent = ''; }, 1500); }
+    });
   };
+  const queue = (delay) => { clearTimeout(timer); timer = setTimeout(() => { timer = null; persist(); }, delay); };
+  S.flush = () => { if (timer) { clearTimeout(timer); timer = null; persist(); } };
+  S.queueSave = queue;
   S.values = { ...S.values };
   settingsPreview();
 }
+
+// ---------- update toast ----------
+api.onUpdateReady(() => { $('#toast').hidden = false; });
+$('#toast-x').onclick = () => { $('#toast').hidden = true; };
+$('#toast-go').onclick = async () => {
+  if (S.flush) S.flush(); // settings typed a moment ago are saved first; the invoice draft already autosaves
+  await api.restart();
+};
 
 // ---------- start ----------
 $('#nav-new').onclick = () => go('new');

@@ -10,6 +10,7 @@ const { createClients } = require('./src/clients');
 const { effectiveStatus } = require('./src/status');
 const preview = require('./src/preview');
 const invoice = require('./src/invoice');
+const { watchForUpdate } = require('./src/updates');
 const { htmlToPdf } = require('./src/pdf');
 
 if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_USERDATA);
@@ -35,18 +36,6 @@ const bootStarted = Date.now();
 
 // History and clients sit with the invoices for now. Moving them later is one path.
 const dataDir = () => process.env.INVOICE_DATA || path.join(gen.outRoot(), '_app-data');
-
-// First launch: take the name and bank details already typed into the template.
-async function seedProfile() {
-  if (store.exists()) return;
-  const values = cfg.blank();
-  try {
-    Object.assign(values, await gen.templateDetails());
-  } catch {
-    // no template yet; Settings starts blank
-  }
-  await store.save(values);
-}
 
 const keepHistory = (values) => values.KEEP_HISTORY !== 'off';
 const applyAppearance = (values) => {
@@ -88,6 +77,14 @@ function createWindow() {
   win.webContents.on('render-process-gone', (_e, d) => log.error(`renderer gone: ${d.reason}`));
   win.webContents.on('did-fail-load', (_e, code, desc) => log.error(`load failed: ${code} ${desc}`));
   win.on('unresponsive', () => log.warn('window unresponsive'));
+  // A rebuilt app (or hotfixed UI files) on disk means there is something newer than this running copy.
+  if (app.isPackaged && !TEST && !DEV) {
+    const ui = ['index.html', 'app.css', 'renderer.js'].map((f) => path.join(app.getPath('userData'), 'ui', f));
+    watchForUpdate([path.join(process.resourcesPath, 'app.asar'), ...ui], () => {
+      log.info('update available');
+      if (!win.isDestroyed()) win.webContents.send('update:ready');
+    });
+  }
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   return win;
@@ -107,9 +104,6 @@ const guard = (name, fn) => async (_event, ...args) => {
     return { ok: false, error: error.message };
   }
 };
-
-// Email sign-off: the profile name, or the old template's name if the profile has none yet.
-const senderName = async (config) => config.NAME || (await gen.templateDetails().catch(() => ({ NAME: '' }))).NAME;
 
 function registerHandlers() {
   // Live preview: the exact HTML the PDF is printed from. Real bank details stay in the main process
@@ -143,6 +137,7 @@ function registerHandlers() {
       version: app.getVersion(),
     };
   }));
+  ipcMain.handle('app:restart', () => { log.info('restart for update'); app.relaunch(); app.exit(0); });
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
   ipcMain.handle('config:save', guard('config:save', async (posted) => {
@@ -156,7 +151,6 @@ function registerHandlers() {
     return { rate: merged.DEFAULT_RATE, terms: merged.PAYMENT_TERMS_DAYS, keepHistory: keepHistory(merged) };
   }));
 
-  ipcMain.handle('config:template', guard('config:template', async () => ({ values: await gen.templateDetails() })));
 
   ipcMain.handle('invoice:next', guard('invoice:next', (prefix) => ({ number: gen.nextNumber(String(prefix || 'INV').toUpperCase()) })));
 
@@ -179,7 +173,7 @@ function registerHandlers() {
       }
       history.remove(old.id);
     }
-    const sender = await senderName(config);
+    const sender = config.NAME || 'Invoice';
     const entry = {
       id: old ? old.id : crypto.randomUUID(),
       createdAt: old ? old.createdAt : new Date().toISOString(),
@@ -224,7 +218,7 @@ function registerHandlers() {
     const config = store.load();
     gen.setCurrency(config.CURRENCY);
     const { total } = gen.buildLines(entry.data.lines);
-    const sender = await senderName(config);
+    const sender = config.NAME || 'Invoice';
     return { email: gen.buildEmail(entry.data, total, config, sender) };
   }));
   ipcMain.handle('clients:remove', guard('clients:remove', (billTo) => { clients.remove(billTo); return {}; }));
@@ -254,7 +248,6 @@ app.whenReady().then(async () => {
   // anything that needs the profile waits on `ready`.
   ready = (async () => {
     await store.init();
-    await seedProfile();
     applyAppearance(store.load());
     gen.setCurrency(store.load().CURRENCY);
     log.info(`profile ready ${Date.now() - bootStarted}ms after start`);

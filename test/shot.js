@@ -1,23 +1,20 @@
 'use strict';
-// Launches the real app against a fake template and scratch folders, drives it, and saves screenshots.
+// Launches the real app against scratch folders, drives it, and saves screenshots.
 // Run: npx electron test/shot.js <output-dir>
 const fs = require('fs');
 const path = require('path');
 const { app, BrowserWindow, nativeTheme } = require('electron');
-const { buildTemplate } = require('./fixture');
 
 const out = path.resolve(process.argv[2] || 'shots');
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 Object.assign(process.env, {
   INVOICE_TEST: '1', INVOICE_USERDATA: path.join(out, 'userdata'), INVOICE_OUT: path.join(out, 'invoices'),
-  INVOICE_TEMPLATE: path.join(out, 'template.docx'),
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 process.on('unhandledRejection', (e) => { fs.writeFileSync(path.join(out, 'error.txt'), String(e && e.stack || e)); app.exit(1); });
 app.whenReady().then(async () => {
-  await buildTemplate(process.env.INVOICE_TEMPLATE);
   require('../main.js');
   await sleep(1500);
   const win = BrowserWindow.getAllWindows()[0];
