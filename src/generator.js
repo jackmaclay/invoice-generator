@@ -189,12 +189,14 @@ function buildReminder(data, balance, config, sender, { level = 1, dueISO: due =
     `I am following up on invoice ${data.number}${forProject(data)}, which${was} and is still unpaid. Could you let me know when I can expect payment?`,
     `This is a final reminder about invoice ${data.number}${forProject(data)}. It${dueText ? ` was due on ${dueText} and` : ''} is now ${daysOverdue || 'several'} days overdue. Please arrange payment this week, or tell me if there is a problem.`,
   ][lvl - 1];
+  const custom = String((config && config[`REMINDER_${lvl}`]) || '').trim();
+  const fill = (t) => t.replace(/\{number\}/g, data.number).replace(/\{project\}/g, data.project).replace(/\{due\}/g, dueText).replace(/\{days\}/g, String(daysOverdue || 'several'));
   const rows = [['Invoice', data.number], ...projectRow(data), ['Amount outstanding', money(balance)]];
   if (dueText) rows.push(['Was due', dueText]);
   rows.push(['Payment reference', data.number]);
   const subject = [`Reminder: invoice ${data.number}`, `Overdue: invoice ${data.number}`, `Final reminder: invoice ${data.number}`][lvl - 1];
   const { html, text } = emailCard({
-    badge: lvl === 3 ? 'FINAL REMINDER' : 'REMINDER', greeting: `Hi ${firstName(data.bill_to)},`, intro: lead, rows,
+    badge: lvl === 3 ? 'FINAL REMINDER' : 'REMINDER', greeting: `Hi ${firstName(data.bill_to)},`, intro: custom ? fill(custom) : lead, rows,
     close: 'Bank details are on the invoice. Please use the invoice number as the payment reference.', sender,
   });
   return { subject, html, text };

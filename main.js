@@ -8,6 +8,11 @@ const cfg = require('./src/config');
 const { createHistory } = require('./src/history');
 const { createClients } = require('./src/clients');
 const { effectiveStatus } = require('./src/status');
+const acc = require('./src/accounts');
+const { summarise, events, taxYearOf } = require('./src/summary');
+const { toCSV } = require('./src/csv');
+const { createRecurring, advance, buildDraft, addDaysISO } = require('./src/recurring');
+const { createExpenses, CATEGORIES } = require('./src/expenses');
 const preview = require('./src/preview');
 const invoice = require('./src/invoice');
 const { watchForUpdate } = require('./src/updates');
@@ -31,6 +36,9 @@ app.on('second-instance', () => {
 let store;
 let history;
 let clients;
+let recurring;
+let expenses;
+let pendingReceipt = null; // chosen in the file dialog, copied when the expense is saved
 let ready = Promise.resolve();
 const bootStarted = Date.now();
 
@@ -122,6 +130,56 @@ const guard = (name, fn) => async (_event, ...args) => {
   }
 };
 
+const METHODS = ['Bank transfer', 'Cash', 'Card', 'Cheque', 'Other'];
+const todayISO = () => gen.isoDate(new Date());
+const isISO = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
+
+// History entries plus the money facts the window shows: balance, days overdue, whether a reminder is due.
+function decorate(items, all = items) {
+  const config = store.load();
+  gen.setCurrency(config.CURRENCY);
+  const today = todayISO();
+  const credits = acc.creditsByNumber(all);
+  return items.map((e) => {
+    const credited = credits.get(e.number) || 0;
+    const effective = effectiveStatus(e, today, credited);
+    const balance = acc.balancePence(e, credited);
+    const sent = (e.reminders || []).length;
+    const remindOn = effective === 'overdue' && sent < gen.REMINDER_DAYS.length ? addDaysISO(e.dueISO, gen.REMINDER_DAYS[sent]) : '';
+    return {
+      ...e, kind: acc.kindOf(e), effective, totalPence: acc.totalPence(e), paid: acc.paidPence(e), credited, balance,
+      balanceText: gen.money(balance), paidText: gen.money(acc.paidPence(e)), creditedText: gen.money(credited),
+      payments: acc.paymentsOf(e).map((p) => ({ ...p, text: gen.money(p.amount) })),
+      overdueDays: effective === 'overdue' ? daysBetween(e.dueISO, today) : 0,
+      remindersSent: sent, remindOn, reminderDue: !!remindOn && remindOn <= today,
+    };
+  });
+}
+const creditedFor = (number) => acc.creditsByNumber(history.list()).get(number) || 0;
+
+// Creates a draft for each schedule that has come due. Drafts wait for review; nothing is sent or saved as a PDF.
+function runRecurring() {
+  const config = store.load();
+  gen.setCurrency(config.CURRENCY);
+  const today = todayISO();
+  for (const s of recurring.list()) {
+    if (!s.active) continue;
+    let cur = s;
+    let made = 0;
+    while (cur.next <= today && made < 12) {
+      const taken = history.list().map((e) => e.number);
+      const number = gen.nextNumber(s.prefix || 'INV', Number(cur.next.slice(0, 4)), taken);
+      history.add(buildDraft(cur, cur.next, number, config));
+      cur = advance(cur);
+      made += 1;
+    }
+    if (made) { recurring.update(s.id, { next: cur.next }); log.info(`recurring: ${made} draft(s) made`); }
+  }
+}
+
+const periodOf = (p) => (p === 'current' || !p ? taxYearOf(todayISO()) : String(p));
+
 function registerHandlers() {
   // Live preview: the exact HTML the PDF is printed from. Real bank details stay in the main process
   // except inside this document, which is the invoice itself.
@@ -191,7 +249,7 @@ function registerHandlers() {
   }));
 
 
-  ipcMain.handle('invoice:next', guard('invoice:next', (prefix) => ({ number: gen.nextNumber(String(prefix || 'INV').toUpperCase()) })));
+  ipcMain.handle('invoice:next', guard('invoice:next', (prefix) => ({ number: gen.nextNumber(String(prefix || 'INV').toUpperCase(), undefined, history.list().map((e) => e.number)) })));
 
   ipcMain.handle('invoice:generate', guard('invoice:generate', async (data) => {
     const hidden = String(store.load().FORM_HIDE || '').split(',');
@@ -201,10 +259,18 @@ function registerHandlers() {
     if (!data.lines || !data.lines.length) throw new Error('Add at least one line of work');
     const config = store.load();
     gen.setCurrency(config.CURRENCY);
+    const kind = gen.KINDS.includes(data.kind) ? data.kind : 'invoice';
+    data.kind = kind;
     const editId = data.editId;
+    const fromQuote = data.fromQuote;
     delete data.editId;
+    delete data.fromQuote;
+    if (!String(data.credit_for || '').trim() || kind !== 'credit') delete data.credit_for;
+    if (!String(data.terms ?? '').trim()) delete data.terms;
     const old = editId ? history.get(editId) : null;
+    if (history.list().some((e) => e.number === data.number && e.id !== (old && old.id))) throw new Error(`${data.number} is already used`);
     const { total } = gen.buildLines(data.lines);
+    if (kind === 'credit' && total >= 0) throw new Error('A credit note needs a total to take off');
     const { docx, pdf } = await gen.generate(data, withLogo(config), { render: htmlToPdf });
     if (old) {
       // Editing: drop the old entry, and its files if the name changed.
@@ -215,42 +281,110 @@ function registerHandlers() {
     }
     const sender = config.NAME || 'Invoice';
     const entry = {
+      ...(old || {}),
       id: old ? old.id : crypto.randomUUID(),
       createdAt: old ? old.createdAt : new Date().toISOString(),
+      kind,
       number: data.number,
       billTo: data.bill_to,
       project: data.project,
       date: data.date,
       total: gen.money(total),
-      dueISO: gen.dueISO(data, config),
+      totalPence: total,
+      dueISO: kind === 'invoice' ? gen.dueISO(data, config) : '',
       status: old ? old.status : 'draft',
       docx,
       pdf,
       data,
     };
-    clients.upsert({ billTo: data.bill_to, address: data.bill_to_address || '', prefix: data.number.split('-')[0] });
+    if (old && kind === 'invoice' && (entry.payments || []).length) Object.assign(entry, acc.settle(entry, creditedFor(entry.number), todayISO()));
+    clients.upsert({ billTo: data.bill_to, address: data.bill_to_address || '', prefix: kind === 'invoice' ? data.number.split('-')[0] : '' });
     if (keepHistory(config) || old) history.add(entry);
-    return { entry: { ...entry, effective: effectiveStatus(entry) }, email: gen.buildEmail(data, total, config, sender) };
+    if (fromQuote && history.get(fromQuote)) history.update(fromQuote, { convertedTo: data.number, status: 'sent' });
+    return { entry: decorate([entry], history.list())[0], email: gen.buildEmail(data, total, config, sender) };
   }));
 
-  ipcMain.handle('history:list', guard('history:list', () => ({
-    items: history.list().map((e) => ({ ...e, effective: effectiveStatus(e) })),
-    clients: clients.list(),
-  })));
+  ipcMain.handle('history:list', guard('history:list', () => {
+    runRecurring();
+    return { items: decorate(history.list()), clients: clients.list() };
+  }));
   ipcMain.handle('history:update', guard('history:update', (id, patch) => {
-    const allowed = {};
-    const entry = history.get(id) || {};
-    const today = gen.isoDate(new Date());
-    if (['draft', 'sent', 'paid'].includes(patch.status)) {
-      allowed.status = patch.status;
-      if (patch.status === 'draft') { allowed.sentAt = null; allowed.paidAt = null; }
-      if (patch.status === 'sent') { allowed.sentAt = entry.sentAt || today; allowed.paidAt = null; }
-      if (patch.status === 'paid') allowed.paidAt = entry.paidAt || today;
+    const entry = history.get(id);
+    if (!entry) throw new Error('Invoice not found');
+    const kind = acc.kindOf(entry);
+    const today = todayISO();
+    if (kind === 'quote') {
+      if (['draft', 'sent'].includes(patch.status)) history.update(id, { status: patch.status, sentAt: patch.status === 'sent' ? entry.sentAt || today : null });
+      return {};
     }
-    history.update(id, allowed);
+    if (kind !== 'invoice') return {};
+    if (['draft', 'sent', 'paid'].includes(patch.status)) {
+      const credited = creditedFor(entry.number);
+      if (patch.status === 'paid') {
+        const payments = [...(entry.payments || [])];
+        const balance = acc.balancePence({ ...entry, payments }, credited);
+        if (balance > 0) payments.push({ id: crypto.randomUUID(), date: today, amount: balance, method: 'Marked paid' });
+        history.update(id, { payments, ...acc.settle({ ...entry, payments }, credited, today), status: 'paid', paidAt: entry.paidAt || today });
+      } else if (patch.status === 'sent') {
+        // Back from paid: payments that came from "Marked paid" go, real ones stay.
+        const payments = (entry.payments || []).filter((p) => p.method !== 'Marked paid');
+        history.update(id, { payments, status: 'sent', sentAt: entry.sentAt || today, paidAt: null });
+      } else {
+        history.update(id, { payments: [], status: 'draft', sentAt: null, paidAt: null });
+      }
+    }
     return {};
   }));
-  ipcMain.handle('history:remove', guard('history:remove', (id) => { history.remove(id); return {}; }));
+  ipcMain.handle('history:payment', guard('history:payment', (id, p, opts = {}) => {
+    const entry = history.get(id);
+    if (!entry || acc.kindOf(entry) !== 'invoice' || entry.voided) throw new Error('Invoice not found');
+    const amount = Math.round(Number(p.amount) * 100);
+    if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter an amount');
+    const credited = creditedFor(entry.number);
+    const over = amount - acc.balancePence(entry, credited);
+    if (over > 0 && !opts.allowOver) throw new Error('That is more than the balance due');
+    const date = isISO(p.date) ? p.date : todayISO();
+    const payments = [...(entry.payments || []), { id: crypto.randomUUID(), date, amount, method: METHODS.includes(p.method) ? p.method : 'Other' }];
+    history.update(id, { payments, ...acc.settle({ ...entry, payments }, credited, todayISO()) });
+    if (over > 0 && opts.creditNote) {
+      // The extra comes back as a credit note draft, for review and a PDF like a repeating draft.
+      gen.setCurrency(store.load().CURRENCY);
+      const number = gen.nextNumber(`CN${String(entry.number).split('-')[0]}`, Number(date.slice(0, 4)), history.list().map((e) => e.number));
+      history.add(acc.creditDraft(entry, over, number, date));
+    }
+    return {};
+  }));
+  ipcMain.handle('history:payment-remove', guard('history:payment-remove', (id, paymentId) => {
+    const entry = history.get(id);
+    if (!entry) throw new Error('Invoice not found');
+    const payments = (entry.payments || []).filter((p) => p.id !== paymentId);
+    history.update(id, { payments, ...acc.settle({ ...entry, payments }, creditedFor(entry.number), todayISO()) });
+    return {};
+  }));
+  ipcMain.handle('history:void', guard('history:void', (id, on) => {
+    if (!history.get(id)) throw new Error('Invoice not found');
+    history.update(id, { voided: !!on, voidedAt: on ? todayISO() : null });
+    return {};
+  }));
+  ipcMain.handle('history:reminder', guard('history:reminder', (id) => {
+    const entry = history.get(id);
+    if (!entry) throw new Error('Invoice not found');
+    history.update(id, { reminders: [...(entry.reminders || []), { date: todayISO(), level: Math.min(3, (entry.reminders || []).length + 1) }] });
+    return {};
+  }));
+  ipcMain.handle('history:remind-email', guard('history:remind-email', (id) => {
+    const [entry] = decorate(history.list().filter((e) => e.id === id), history.list());
+    if (!entry) throw new Error('Invoice not found');
+    const config = store.load();
+    const email = gen.buildReminder(entry.data, entry.balance, config, config.NAME || 'Invoice',
+      { level: entry.remindersSent + 1, dueISO: entry.dueISO, daysOverdue: entry.overdueDays });
+    return { email };
+  }));
+  ipcMain.handle('history:remove', guard('history:remove', (id) => {
+    const e = history.get(id);
+    if (e) for (const f of [e.pdf, e.docx]) { if (f && inOutputFolder(f)) { try { fs.unlinkSync(f); } catch { /* already gone */ } } }
+    history.remove(id); return {};
+  }));
   ipcMain.handle('history:clear', guard('history:clear', () => { history.clear(); return {}; }));
   ipcMain.handle('history:email', guard('history:email', async (id) => {
     const entry = history.get(id);
@@ -262,6 +396,86 @@ function registerHandlers() {
     return { email: gen.buildEmail(entry.data, total, config, sender) };
   }));
   ipcMain.handle('clients:remove', guard('clients:remove', (billTo) => { clients.remove(billTo); return {}; }));
+
+  ipcMain.handle('clients:save', guard('clients:save', (billTo, patch) => { clients.save(billTo, patch); return {}; }));
+  ipcMain.handle('clients:add', guard('clients:add', (billTo, address) => {
+    if (!String(billTo || '').trim()) throw new Error('Enter a client name');
+    clients.upsert({ billTo, address: address || '' });
+    return {};
+  }));
+
+  ipcMain.handle('recurring:list', guard('recurring:list', () => {
+    const config = store.load();
+    gen.setCurrency(config.CURRENCY);
+    return { items: recurring.list().map((s) => ({ ...s, totalText: gen.money(gen.buildLines(s.lines).total) })) };
+  }));
+  ipcMain.handle('recurring:add', guard('recurring:add', (entryId, every, start) => {
+    const entry = history.get(entryId);
+    if (!entry || acc.kindOf(entry) !== 'invoice') throw new Error('Invoice not found');
+    if (!['weekly', 'monthly'].includes(every)) throw new Error('Pick weekly or monthly');
+    if (!isISO(start)) throw new Error('Pick a start date');
+    const d = entry.data;
+    recurring.add({
+      billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, prefix: String(d.number).split('-')[0], terms: d.terms || '',
+      lines: d.lines.map(({ description, hours, rate, amount }) => ({ description, hours, rate, amount })), every, next: start,
+    });
+    runRecurring();
+    return {};
+  }));
+  ipcMain.handle('recurring:update', guard('recurring:update', (id, patch) => { recurring.update(id, { active: !!patch.active }); return {}; }));
+  ipcMain.handle('recurring:remove', guard('recurring:remove', (id) => { recurring.remove(id); return {}; }));
+
+  ipcMain.handle('summary:get', guard('summary:get', (period) => {
+    const config = store.load();
+    gen.setCurrency(config.CURRENCY);
+    return { summary: summarise(history.list(), expenses.list(), { today: todayISO(), period: periodOf(period) }) };
+  }));
+  ipcMain.handle('export:csv', guard('export:csv', (what, period) => {
+    const p = periodOf(period === 'all' ? 'all' : period);
+    const inPeriod = (iso) => period === 'all' || taxYearOf(iso) === p;
+    let headers;
+    let rows;
+    if (what === 'expenses') {
+      headers = ['Date', 'Category', 'Description', 'Amount', 'VAT', 'Net', 'Receipt'];
+      rows = expenses.list().filter((x) => inPeriod(x.date)).sort((a, b) => a.date.localeCompare(b.date))
+        .map((x) => [x.date, x.category, x.description, x.amount / 100, x.vat / 100, (x.amount - x.vat) / 100, x.receipt || '']);
+    } else {
+      headers = ['Date', 'Type', 'Number', 'Client', 'Amount', 'Method'];
+      rows = events(history.list()).filter((e) => inPeriod(e.date)).map((e) => [e.date, e.type, e.number, e.client, e.pence / 100, e.method]);
+    }
+    const dir = path.join(gen.outRoot(), '_exports');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const file = path.join(dir, `${what === 'expenses' ? 'expenses' : 'income'}-${period === 'all' ? 'all-time' : gen.slug(p)}.csv`);
+    fs.writeFileSync(file, toCSV(headers, rows), { mode: 0o600 });
+    shell.showItemInFolder(file);
+    log.info(`export ${what} ${rows.length} rows`);
+    return { file, rows: rows.length };
+  }));
+
+  ipcMain.handle('expense:list', guard('expense:list', () => ({
+    items: expenses.list().map((x) => ({ ...x, hasReceipt: !!x.receipt })), categories: CATEGORIES,
+  })));
+  ipcMain.handle('expense:pick-receipt', guard('expense:pick-receipt', async () => {
+    const r = await dialog.showOpenDialog(BrowserWindow.getFocusedWindow(), {
+      title: 'Choose a receipt', properties: ['openFile'], filters: [{ name: 'Receipts', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'heic', 'webp', 'gif'] }],
+    });
+    pendingReceipt = r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+    return { name: pendingReceipt ? path.basename(pendingReceipt) : '' };
+  }));
+  ipcMain.handle('expense:add', guard('expense:add', (x) => {
+    const toPence = (v) => Math.round(Number(String(v ?? '').trim() || 0) * 100);
+    const src = x.withReceipt ? pendingReceipt : null;
+    expenses.add({ date: x.date, category: x.category, description: x.description, amount: toPence(x.amount), vat: toPence(x.vat) }, src);
+    pendingReceipt = null;
+    return {};
+  }));
+  ipcMain.handle('expense:remove', guard('expense:remove', (id) => { expenses.remove(id); return {}; }));
+  ipcMain.handle('expense:open-receipt', guard('expense:open-receipt', (id) => {
+    const p = expenses.receiptPath(expenses.get(id));
+    if (!p || !fs.existsSync(p)) throw new Error('No receipt saved for this expense');
+    shell.openPath(p);
+    return {};
+  }));
 
   ipcMain.handle('file:open', guard('file:open', (p) => {
     if (!inOutputFolder(p)) throw new Error('Not an invoice file');
@@ -284,6 +498,8 @@ app.whenReady().then(async () => {
   store = cfg.createStore(app.getPath('userData'), (TEST || DEV) ? null : safeStorage);
   history = createHistory(dataDir());
   clients = createClients(dataDir());
+  recurring = createRecurring(dataDir());
+  expenses = createExpenses(dataDir());
   // The first safeStorage call can take several seconds, so the window opens straight away and
   // anything that needs the profile waits on `ready`.
   ready = (async () => {
