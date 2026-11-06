@@ -1005,7 +1005,7 @@ function viewSettings() {
 // ---------- changes made outside the window (the command line) ----------
 let externalBusy = false;
 api.onDataChanged(async () => {
-  if (externalBusy) return;
+  if (externalBusy || !S.view) return; // not started yet
   externalBusy = true;
   try {
     await reload();
