@@ -55,7 +55,10 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .fr:focus-within { background:var(--hover); }
 .fr:first-child:focus-within { border-radius:var(--r-group) var(--r-group) 0 0; } .fr:last-child:focus-within { border-radius:0 0 var(--r-group) var(--r-group); }
 
-.line { display:grid; grid-template-columns:1fr 56px 68px 22px 22px; grid-template-areas:"desc desc desc desc desc" "date hrs rate dup del"; gap:6px; align-items:center; padding:9px 10px; border-top:.5px solid var(--sep); }
+.line { display:grid; grid-template-columns:16px 1fr 56px 68px 22px 22px; grid-template-areas:"grip desc desc desc desc desc" "grip date hrs rate dup del"; gap:6px; align-items:center; padding:9px 10px; border-top:.5px solid var(--sep); }
+.line.moving { opacity:.45; }
+.line .grip { grid-area:grip; width:16px; align-self:stretch; font-size:13px; cursor:grab; border-radius:var(--r-ctl); }
+.line .grip:focus-visible { outline:2px solid var(--accent); }
 .line [data-k=description] { grid-area:desc; } .line [data-k=date] { grid-area:date; } .line [data-k=hours] { grid-area:hrs; text-align:right; } .line [data-k=rate] { grid-area:rate; text-align:right; }
 .line .dup { grid-area:dup; } .line .del { grid-area:del; }
 .line:first-child { border-top:0; }
@@ -104,6 +107,12 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 
 
 .od { color:var(--red); }
+.end { justify-self:end; }
+.dim { color:var(--mute); }
+.fr .link { padding:0; }
+.logo-pick { display:flex; align-items:center; gap:10px; min-width:0; }
+.logo-thumb { cursor:pointer; max-width:56px; max-height:24px; object-fit:contain; border-radius:4px; background:#fff; padding:2px; box-shadow:0 0 0 .5px var(--sep); }
+.logo-thumb[hidden], .link[hidden] { display:none; }
 
 /* preview: fits the space available, zoom on top */
 .preview { display:flex; flex-direction:column; }

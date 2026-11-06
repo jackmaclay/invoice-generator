@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
   // The profile loads in the background; wait until the window has it.
   for (let i = 0; i < 60; i++) { await sleep(500); if (await win.webContents.executeJavaScript('!!(window.S && S.fields)').catch(() => false)) break; }
   const run = (code) => win.webContents.executeJavaScript(code);
-  const shot = async (name) => { await sleep(500); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
+  const shot = async (name) => { await sleep(500); await win.webContents.capturePage(); await sleep(150); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
   const log = [];
 
   fs.writeFileSync(path.join(out, 'early-log.txt'), rlog.join('\n'));
@@ -45,6 +45,18 @@ app.whenReady().then(async () => {
   })()`).then((n) => log.push(`suggested number: ${n}`));
   await shot('2-new-filled');
 
+  // Logo, hidden project field and keyboard reordering of lines.
+  fs.writeFileSync(path.join(out, 'userdata', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="40"><rect width="120" height="40" rx="8" fill="#2563EB"/><text x="60" y="26" font-size="16" text-anchor="middle" fill="#fff" font-family="Helvetica">ACME</text></svg>');
+  await run(`api.saveConfig({ ...S.values, LOGO: 'logo.svg' }).then((r) => reload().then(() => JSON.stringify(r)))`).then((r) => log.push('logo save: ' + r)).catch((e) => log.push('logo save failed: ' + e.message));
+  await run(`document.getElementById('add').click()`);
+  log.push('reorder: ' + await run(`(() => {
+    const rows = () => [...document.querySelectorAll('#lines .line')];
+    rows()[1].querySelector('[data-k=description]').value = 'Second'; rows()[1].querySelector('[data-k=hours]').value = '1'; rows()[1].querySelector('[data-k=rate]').value = '20'; rows()[1].dispatchEvent(new Event('input', { bubbles: true }));
+    rows()[1].querySelector('.grip').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
+    return rows().map((r) => r.querySelector('[data-k=description]').value).join(' > ');
+  })()`));
+  await shot('2b-new-logo-reordered');
+
   await run(`document.getElementById('go').click()`);
   await sleep(9000);
   log.push('after generate view title: ' + await run(`document.getElementById('title').textContent`));
@@ -56,6 +68,13 @@ app.whenReady().then(async () => {
 
   await run(`document.getElementById('nav-settings').click()`);
   await shot('5-settings');
+  await run(`document.getElementById('show-project').click()`);
+  await sleep(900);
+  await shot('5a-settings-project-hidden');
+  await run(`document.getElementById('view').scrollTop = 99999`);
+  await shot('5a2-settings-app');
+  await run(`document.getElementById('show-project').click()`);
+  await sleep(900);
 
   nativeTheme.themeSource = 'light';
   await sleep(600);

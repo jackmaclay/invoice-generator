@@ -17,6 +17,7 @@ const isoFromDMY = (s) => { const [d, m, y] = s.split('/'); return y ? `${y}-${m
 const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
 const addDays = (s, n) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return iso(d); };
 const tail = (v) => (v ? '••••' + String(v).slice(-2) : '');
+const hides = (key) => String(S.values.FORM_HIDE || '').split(',').includes(key);
 const company = (billTo) => String(billTo).split(',').pop().trim();
 
 const S = { view: 'new', id: null, values: {}, keepHistory: true, history: [], clients: [], emails: {}, ephemeral: null, nextTouched: false };
@@ -63,6 +64,7 @@ async function reload() {
     S.currencies = cfg.currencies;
     S.accents = cfg.accents;
     S.fonts = cfg.fonts;
+    S.logo = cfg.logo;
     S.version = cfg.version;
   }
   if (hist.ok) { S.history = hist.items; S.clients = hist.clients; }
@@ -168,15 +170,47 @@ function requestPreview(build, delay) {
 }
 
 // ---------- new invoice ----------
+// Lines reorder by dragging the grip, or with Option + up/down while the grip is focused.
+function wireGrip(row) {
+  const grip = row.querySelector('.grip');
+  grip.addEventListener('mousedown', () => { row.draggable = true; });
+  grip.addEventListener('mouseup', () => { row.draggable = false; });
+  row.addEventListener('dragstart', (e) => { S.drag = row; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'line'); row.classList.add('moving'); });
+  row.addEventListener('dragend', () => { row.draggable = false; row.classList.remove('moving'); S.drag = null; refresh(); });
+  grip.addEventListener('keydown', (e) => {
+    if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const other = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+    if (!other) return;
+    other.parentNode.insertBefore(row, e.key === 'ArrowUp' ? other : other.nextSibling);
+    grip.focus();
+    refresh();
+  });
+}
+function wireLineDrop(box) {
+  box.addEventListener('dragover', (e) => {
+    if (!S.drag) return;
+    e.preventDefault();
+    const over = e.target.closest('.line');
+    if (!over || over === S.drag) return;
+    const r = over.getBoundingClientRect();
+    box.insertBefore(S.drag, e.clientY < r.top + r.height / 2 ? over : over.nextSibling);
+  });
+  box.addEventListener('drop', (e) => { if (S.drag) e.preventDefault(); });
+}
+
 function lineRow(v = {}, after = null) {
   const row = document.createElement('div');
   row.className = 'line';
-  row.innerHTML = `<input data-k="description" placeholder="Description"><input type="date" data-k="date">
+  row.innerHTML = `<button class="ico grip" title="Drag to reorder (Option + arrow keys)" aria-label="Reorder line">⠿</button>
+    <input data-k="description" placeholder="Description"><input type="date" data-k="date">
     <input data-k="hours" inputmode="decimal" placeholder="Hrs"><input data-k="rate" inputmode="decimal" placeholder="Rate">
     <button class="ico dup" title="Duplicate, next day">⧉</button><button class="ico del" title="Remove">×</button>`;
   const set = (k, val) => { row.querySelector(`[data-k=${k}]`).value = val; };
   set('date', v.date || today()); set('description', v.description || ''); set('hours', v.hours || ''); set('rate', v.rate ?? S.values.DEFAULT_RATE ?? '');
-  const [dup, del] = row.querySelectorAll('button');
+  const dup = row.querySelector('.dup');
+  const del = row.querySelector('.del');
+  wireGrip(row);
   dup.onclick = () => {
     const get = (k) => row.querySelector(`[data-k=${k}]`).value;
     $('#lines').insertBefore(lineRow({ date: addDays(get('date'), 1), description: get('description'), hours: get('hours'), rate: get('rate') }), row.nextSibling);
@@ -268,6 +302,8 @@ function viewNew(prefill = null, editId = null) {
       <div class="tot"><div class="note" id="sub"></div><b id="tot"></b></div></div>
   </div><div class="preview" id="preview"></div></div>
   <datalist id="clients">${S.clients.map((c) => `<option value="${esc(c.billTo)}">`).join('')}</datalist>`;
+  $('#f-addr').closest('.fr').hidden = hides('address');
+  $('#f-project').closest('.fr').hidden = hides('project');
   $('#f-date').value = today();
   if (prefill) {
     $('#f-bill').value = prefill.billTo; $('#f-addr').value = prefill.address; $('#f-project').value = prefill.project; $('#f-number').value = prefill.number || '';
@@ -280,6 +316,7 @@ function viewNew(prefill = null, editId = null) {
   } else {
     $('#lines').appendChild(lineRow());
   }
+  wireLineDrop($('#lines'));
   $('#add').onclick = () => { $('#lines').appendChild(lineRow()); refresh(); };
   $('#f-bill').addEventListener('change', suggestNumber);
   $('#f-number').addEventListener('input', () => { S.nextTouched = true; });
@@ -317,7 +354,7 @@ function viewDetail(entry) {
     <h1>${esc(entry.number)}</h1>
     <div class="g">
       <div class="info"><span>Client</span><span>${esc(entry.billTo)}</span></div>
-      <div class="info"><span>Project</span><span>${esc(entry.project)}</span></div>
+      ${entry.project ? `<div class="info"><span>Project</span><span>${esc(entry.project)}</span></div>` : ''}
       <div class="info"><span>Date</span><span>${esc(entry.date)}</span></div>
       <div class="info"><span>Total</span><span class="stat">${status !== 'draft' ? `<i class="dot ${status}"></i>` : ''}${esc(entry.total)}</span></div>
       ${entry.sentAt ? `<div class="info"><span>Sent</span><span>${esc(longFromISO(entry.sentAt))}</span></div>` : ''}
@@ -381,18 +418,23 @@ function viewSettings() {
   const row = (k) => `<div class="fr"><label>${esc(by[k].label)}</label><input data-key="${k}" autocomplete="off" placeholder="${esc(HINTS[k] || '')}"></div>`;
   $('#view').innerHTML = `<div class="cols"><div>
     ${GROUPS.map(([title, keys]) => `<p class="cap">${title}</p><div class="g">${keys.map(row).join('')}</div>`).join('')}
+    <p class="cap">Invoice form</p><div class="g">
+      <div class="fr"><label>Client address</label><button class="sw" id="show-address" role="switch"></button></div>
+      <div class="fr"><label>Project</label><button class="sw" id="show-project" role="switch"></button></div></div>
     <p class="cap">App</p><div class="g">
-      <div class="fr"><label>Appearance</label><div style="justify-self:end" class="seg icons" id="appearance">
+      <div class="fr"><label>Appearance</label><div class="seg icons end" id="appearance">
         ${[['system', ICON_MONITOR], ['light', ICON_SUN], ['dark', ICON_MOON]].map(([a, svg]) => `<button data-a="${a}" title="${a[0].toUpperCase() + a.slice(1)}" aria-label="${a}">${svg}</button>`).join('')}</div></div>
       <div class="fr"><label>Invoice style</label><select id="style">${['classic', 'modern', 'minimal'].map((a) => `<option value="${a}">${a[0].toUpperCase() + a.slice(1)}</option>`).join('')}</select></div>
+      <div class="fr"><label>Logo</label><div class="logo-pick end"><img class="logo-thumb" id="logo-img" alt="" title="Change logo" hidden>
+        <button class="link" id="logo-choose">Choose…</button><button class="link" id="logo-clear" hidden>Remove</button></div></div>
       <div class="fr"><label>Accent colour</label><div class="swatches" id="accent">
         ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(a.name)}" style="background:#${a.hex}"></button>`).join('')}</div></div>
       <div class="fr"><label>Font</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join('')}</select></div>
       <div class="fr"><label>Currency</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>Keep invoice history</label><button class="sw" id="keep" role="switch"></button></div>
-      <div class="fr"><label>Log files</label><button class="link" id="logs" style="justify-self:end;padding:0">Open folder</button></div>
-      <div class="fr"><label>Version</label><span style="justify-self:end;color:var(--dim, inherit)">${esc(S.version || '')}</span></div>
-      <div class="fr"><label>History</label><button class="link" id="clear" style="justify-self:end;padding:0">Clear history</button></div></div>
+      <div class="fr"><label>Log files</label><button class="link end" id="logs">Open folder</button></div>
+      <div class="fr"><label>Version</label><span class="end dim">${esc(S.version || '')}</span></div>
+      <div class="fr"><label>History</label><button class="link end" id="clear">Clear history</button></div></div>
     <div class="bar"><span class="note" id="msg"></span></div>
   </div><div class="preview" id="preview"></div></div>`;
   for (const k of Object.keys(by)) {
@@ -403,9 +445,15 @@ function viewSettings() {
   let keep = S.values.KEEP_HISTORY !== 'off';
   let style = S.values.STYLE || 'classic';
   let accent = S.values.ACCENT || '2563EB';
+  const hiddenNow = new Set(String(S.values.FORM_HIDE || '').split(',').filter(Boolean));
   const paint = () => {
     $('#appearance').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === appearance));
     $('#keep').classList.toggle('on', keep);
+    for (const k of ['address', 'project']) $(`#show-${k}`).classList.toggle('on', !hiddenNow.has(k));
+    $('#logo-img').hidden = !S.logo;
+    $('#logo-clear').hidden = !S.logo;
+    $('#logo-choose').hidden = !!S.logo;
+    if (S.logo) $('#logo-img').src = S.logo;
     $('#style').value = style;
     $('#accent').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === accent));
     $('#accent').closest('.fr').hidden = style === 'classic';
@@ -416,6 +464,18 @@ function viewSettings() {
   paint();
   $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); S.queueSave(0); }; });
   $('#keep').onclick = () => { keep = !keep; paint(); S.queueSave(0); };
+  for (const k of ['address', 'project']) {
+    $(`#show-${k}`).onclick = () => { if (hiddenNow.has(k)) hiddenNow.delete(k); else hiddenNow.add(k); paint(); settingsPreview(); S.queueSave(0); };
+  }
+  const chooseLogo = async () => {
+    const r = await api.pickLogo();
+    if (!r.ok) { $('#msg').className = 'note err'; $('#msg').textContent = r.error; return; }
+    if (r.logo === null) return;
+    await reload(); paint(); settingsPreview();
+  };
+  $('#logo-choose').onclick = chooseLogo;
+  $('#logo-img').onclick = chooseLogo;
+  $('#logo-clear').onclick = async () => { await api.removeLogo(); await reload(); paint(); settingsPreview(); };
   $('#style').onchange = () => { style = $('#style').value; paint(); settingsPreview(); S.queueSave(0); };
   $('#font').value = S.values.FONT || '';
   $('#font').onchange = settingsPreview;
@@ -435,6 +495,8 @@ function viewSettings() {
     values.CURRENCY = $('#currency').value;
     values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value;
     values.KEEP_HISTORY = keep ? 'on' : 'off';
+    values.LOGO = S.values.LOGO || '';
+    values.FORM_HIDE = [...hiddenNow].join(',');
     return values;
   };
   // Settings save themselves: text after a short pause, switches and menus straight away.

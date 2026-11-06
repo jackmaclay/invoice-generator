@@ -47,6 +47,8 @@ body { margin: 0; color: #111; font: 10.5pt/1.4 ${fontStack(style, font)}; }
 @media print { .page { width: auto; min-height: 0; padding: 0; } }
 h1 { font-size: 22pt; margin: 0 0 2mm; letter-spacing: .01em; ${style === 'classic' ? '' : `color: #${accent};`} }
 h2 { font-size: 11.5pt; margin: 8mm 0 2mm; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; }
+.logo { max-width: 55mm; max-height: 20mm; object-fit: contain; }
 .nm { color: #555; font-size: 10pt; margin-bottom: 7mm; }
 table { width: 100%; border-collapse: collapse; }
 .meta td { padding: 1px 0; vertical-align: top; } .meta td:first-child { font-weight: 700; width: 38%; }
@@ -73,6 +75,7 @@ function invoiceHTML(data, config = {}) {
   gen.setCurrency(config.CURRENCY);
   const kind = gen.KINDS.includes(data.kind) ? data.kind : 'invoice';
   const L = LABELS[kind];
+  const hidden = String(config.FORM_HIDE || '').split(',');
   const style = ['modern', 'minimal'].includes(config.STYLE) ? config.STYLE : 'classic';
   const accent = (ACCENTS.find((a) => a.hex === config.ACCENT) || ACCENTS[0]).hex;
   const { rows, hours, total } = rowsFor(data.lines || []);
@@ -92,7 +95,7 @@ function invoiceHTML(data, config = {}) {
     : `<tr><td class="faint">DD/MM/YYYY</td><td class="faint">Description of work</td><td class="faint n">0.0</td><td class="faint n">${esc(gen.money(0))}</td><td class="faint n">${esc(gen.money(0))}</td></tr>`;
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(data.number || L.title)}</title><style>${CSS(style, accent, config.FONT)}</style></head><body><div class="page">
-<h1>${L.title}</h1>
+<div class="head"><h1>${L.title}</h1>${config.LOGO_DATA ? `<img class="logo" alt="" src="${esc(config.LOGO_DATA)}">` : ''}</div>
 <div class="nm"><div>${esc(config.NAME) || '&nbsp;'}</div>${contact.map((c) => `<div>${esc(c)}</div>`).join('')}</div>
 <table class="meta">
 <tr><td>${L.number}</td><td>${data.number ? esc(data.number) : `<span class="faint">${L.blank}</span>`}</td></tr>
@@ -100,7 +103,7 @@ function invoiceHTML(data, config = {}) {
 <tr><td>Valid until:</td><td>${esc(gen.validUntil(data))}</td></tr>` : ''}${kind === 'credit' && data.credit_for ? `
 <tr><td>Credit for invoice:</td><td>${esc(data.credit_for)}</td></tr>` : ''}
 <tr><td>Bill to:</td><td>${billTo.length ? billTo.map(esc).join('<br>') : '<span class="faint">[Client contact, Client company]</span>'}</td></tr>
-<tr><td>Project:</td><td>${data.project ? esc(data.project) : '<span class="faint">[Project name]</span>'}</td></tr>
+${hidden.includes('project') ? '' : `<tr><td>Project:</td><td>${data.project ? esc(data.project) : '<span class="faint">[Project name]</span>'}</td></tr>`}
 </table>
 <h2>Work performed</h2>
 <table class="work"><thead><tr><th>Date</th><th>Description</th><th class="n">Hours</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>${body}</tbody></table>

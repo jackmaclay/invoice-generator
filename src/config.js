@@ -27,6 +27,10 @@ const FONTS = [
   { name: 'Palatino', label: 'Palatino' }, { name: 'Menlo', label: 'Menlo (mono)' },
 ];
 
+// Form fields that can be switched off in Settings. The key is what FORM_HIDE stores.
+const OPTIONAL_FIELDS = ['address', 'project'];
+const LOGO_FILE = /^logo\.(png|jpe?g|svg)$/;
+
 const FIELDS = [
   { key: 'NAME', label: 'Name', sensitive: false },
   { key: 'ADDRESS', label: 'Address', sensitive: false },
@@ -43,6 +47,8 @@ const FIELDS = [
   { key: 'STYLE', label: 'Invoice style', sensitive: false, options: STYLES },
   { key: 'ACCENT', label: 'Accent colour', sensitive: false, options: ACCENTS.map((a) => a.hex) },
   { key: 'FONT', label: 'Font', sensitive: false, options: FONTS.map((f) => f.name) },
+  { key: 'LOGO', label: 'Logo', sensitive: false },
+  { key: 'FORM_HIDE', label: 'Hidden form fields', sensitive: false },
   { key: 'KEEP_HISTORY', label: 'Keep invoice history', sensitive: false, toggle: true },
   { key: 'APPEARANCE', label: 'Appearance', sensitive: false, options: ['system', 'light', 'dark'] },
 ];
@@ -137,7 +143,9 @@ function validate(values) {
   if (values.STYLE && !STYLES.includes(values.STYLE)) return 'Unknown invoice style';
   if (values.ACCENT && !ACCENTS.some((a) => a.hex === values.ACCENT)) return 'Unknown accent colour';
   if (values.FONT && !FONTS.some((f) => f.name === values.FONT)) return 'Unknown font';
+  if (values.LOGO && !LOGO_FILE.test(values.LOGO)) return 'Unknown logo file';
+  if (values.FORM_HIDE && !String(values.FORM_HIDE).split(',').every((k) => OPTIONAL_FIELDS.includes(k))) return 'Unknown form field';
   return null;
 }
 
-module.exports = { FONTS, STYLES, ACCENTS, CURRENCIES, FIELDS, MASK, blank, createStore, masked, mergeSaved, validate };
+module.exports = { OPTIONAL_FIELDS, LOGO_FILE, FONTS, STYLES, ACCENTS, CURRENCIES, FIELDS, MASK, blank, createStore, masked, mergeSaved, validate };

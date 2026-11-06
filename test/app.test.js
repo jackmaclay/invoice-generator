@@ -221,3 +221,25 @@ test('update watcher fires once, only after changed files stay still', async () 
   assert.equal(fired, 1);
   stop();
 });
+
+test('logo shows in the invoice header only when set, and only known file names validate', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  const dot = 'data:image/png;base64,AAAA';
+  assert.ok(invoiceHTML(data(), { ...profile(), LOGO_DATA: dot }).includes(`class="logo" alt="" src="${dot}"`));
+  assert.ok(!invoiceHTML(data(), profile()).includes('class="logo"'));
+  assert.equal(cfg.validate({ LOGO: 'logo.svg' }), null);
+  assert.match(cfg.validate({ LOGO: '../secret.png' }), /logo/i);
+});
+
+test('hidden form fields: project row and email wording drop out, unknown fields are refused', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  const noProject = { ...data(), project: '' };
+  assert.ok(invoiceHTML(noProject, { ...profile(), FORM_HIDE: 'project' }).indexOf('Project:') === -1);
+  assert.ok(invoiceHTML(noProject, profile()).includes('Project:'));
+  const e = gen.buildEmail(noProject, 25950, profile(), 'Test Person');
+  assert.equal(e.subject, 'Invoice AL-2026-001');
+  assert.match(e.text, /Please find invoice AL-2026-001 attached\./);
+  assert.ok(!e.text.includes('Project:'));
+  assert.equal(cfg.validate({ FORM_HIDE: 'address,project' }), null);
+  assert.match(cfg.validate({ FORM_HIDE: 'number' }), /form field/i);
+});

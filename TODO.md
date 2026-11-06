@@ -22,11 +22,8 @@ Jack asked whether this is QuickBooks. It is not: it is an invoice maker with hi
 
 ## Future features (gaps vs Manta, github.com/hql287/Manta, checked 2026-11-06)
 
-- Logo: upload an SVG or image logo that shows on the invoice and PDF.
 - Receipts: a fourth document type, a receipt for a paid invoice.
-- Reorder lines: drag and drop work lines.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
-- Form fields: turn optional form fields on or off and save as the default.
 - Templates: more customisable layouts than the three styles plus accent colour.
 - Translations: interface in other languages.
 - Windows and Linux builds (Mac only now).

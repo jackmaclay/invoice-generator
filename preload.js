@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('api', {
   saveConfig: call('config:save'),
   nextNumber: call('invoice:next'),
   generate: call('invoice:generate'),
+  pickLogo: call('logo:pick'),
+  removeLogo: call('logo:remove'),
   openLogs: call('app:logs'),
   restart: call('app:restart'),
   onUpdateReady: (callback) => ipcRenderer.on('update:ready', () => callback()),

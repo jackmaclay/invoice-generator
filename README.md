@@ -20,11 +20,11 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 - New invoice: bill-to, address, project, number, date and work lines on the left, the invoice on the right. The preview on the right is the invoice itself and updates as you type.
 - The unfinished invoice autosaves locally (the app's own storage, not the repo) and comes back after a relaunch. It clears when you generate.
 - Edit on a past invoice reopens it in the form; saving regenerates its files and keeps its status.
-- Lines have a duplicate button that copies the line with the date one day later.
+- Lines have a duplicate button that copies the line with the date one day later. Drag the grip on the left of a line to reorder, or focus it and press Option with an arrow key.
 - Save writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.pdf`, then opens the invoice in the sidebar.
 - Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
 - Copy email puts a formatted email (subject, HTML and plain text) on the clipboard. Nothing is sent.
-- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal) and accent colour, currency (pound, dollar, euro, yen and more), history on or off, open the log folder, version.
+- Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal) and accent colour, currency (pound, dollar, euro, yen and more), a logo (PNG, JPG or SVG under 2 MB, shown top right on the invoice), switches to hide the client address or project from the form, history on or off, open the log folder, version. A hidden project is left off the invoice and the emails.
 
 ## The invoice
 

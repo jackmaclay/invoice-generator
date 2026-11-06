@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme, dialog } = require('electron');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -40,6 +40,23 @@ const dataDir = () => process.env.INVOICE_DATA || path.join(gen.outRoot(), '_app
 const keepHistory = (values) => values.KEEP_HISTORY !== 'off';
 const applyAppearance = (values) => {
   nativeTheme.themeSource = ['light', 'dark'].includes(values.APPEARANCE) ? values.APPEARANCE : 'system';
+};
+
+// The logo is copied into the app's own folder and embedded in the invoice as a data URI, so the preview
+// and the PDF never read from a path the window chose.
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+const LOGO_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml' };
+const logoPath = (name) => path.join(app.getPath('userData'), name);
+function logoData(values) {
+  if (!values.LOGO || !cfg.LOGO_FILE.test(values.LOGO)) return '';
+  try {
+    const ext = values.LOGO.split('.').pop();
+    return `data:${LOGO_MIME[ext]};base64,${fs.readFileSync(logoPath(values.LOGO)).toString('base64')}`;
+  } catch { return ''; }
+}
+const withLogo = (values) => ({ ...values, LOGO_DATA: logoData(values) });
+const dropLogos = () => {
+  for (const f of fs.readdirSync(app.getPath('userData'))) if (cfg.LOGO_FILE.test(f)) fs.rmSync(logoPath(f), { force: true });
 };
 
 // Hotfix: index.html, app.css and renderer.js in <userData>/ui replace the bundled copies, so UI changes
@@ -110,7 +127,7 @@ function registerHandlers() {
   // except inside this document, which is the invoice itself.
   ipcMain.handle('preview:html', guard('preview:html', (req) => {
     const config = req.config ? cfg.mergeSaved(store.load(), req.config) : store.load();
-    return { html: invoice.invoiceHTML(req.data || {}, config) };
+    return { html: invoice.invoiceHTML(req.data || {}, withLogo(config)) };
   }));
   ipcMain.handle('preview:pdf', guard('preview:pdf', async (p) => {
     if (!inOutputFolder(p)) throw new Error('Not an invoice file');
@@ -133,9 +150,31 @@ function registerHandlers() {
       currencies: cfg.CURRENCIES,
       accents: cfg.ACCENTS,
       fonts: cfg.FONTS,
+      logo: logoData(values),
       styles: cfg.STYLES,
       version: app.getVersion(),
     };
+  }));
+  ipcMain.handle('logo:pick', guard('logo:pick', async () => {
+    const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const picked = await dialog.showOpenDialog(win, { title: 'Choose a logo', properties: ['openFile'], filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'svg'] }] });
+    if (picked.canceled || !picked.filePaths.length) return { logo: null };
+    const source = picked.filePaths[0];
+    const ext = path.extname(source).slice(1).toLowerCase();
+    if (!LOGO_MIME[ext]) throw new Error('The logo must be a PNG, JPG or SVG');
+    if (fs.statSync(source).size > LOGO_MAX_BYTES) throw new Error('The logo must be under 2 MB');
+    dropLogos();
+    const name = `logo.${ext === 'jpeg' ? 'jpg' : ext}`;
+    fs.copyFileSync(source, logoPath(name));
+    await store.save({ ...store.load(), LOGO: name });
+    log.info('logo set');
+    return { logo: logoData({ LOGO: name }) };
+  }));
+  ipcMain.handle('logo:remove', guard('logo:remove', async () => {
+    dropLogos();
+    await store.save({ ...store.load(), LOGO: '' });
+    log.info('logo removed');
+    return {};
   }));
   ipcMain.handle('app:restart', () => { log.info('restart for update'); app.relaunch(); app.exit(0); });
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
@@ -155,7 +194,8 @@ function registerHandlers() {
   ipcMain.handle('invoice:next', guard('invoice:next', (prefix) => ({ number: gen.nextNumber(String(prefix || 'INV').toUpperCase()) })));
 
   ipcMain.handle('invoice:generate', guard('invoice:generate', async (data) => {
-    for (const key of ['number', 'bill_to', 'project']) {
+    const hidden = String(store.load().FORM_HIDE || '').split(',');
+    for (const key of ['number', 'bill_to', 'project'].filter((k) => !hidden.includes(k))) {
       if (!String(data[key] || '').trim()) throw new Error(`${key.replace('_', ' ')} is required`);
     }
     if (!data.lines || !data.lines.length) throw new Error('Add at least one line of work');
@@ -165,7 +205,7 @@ function registerHandlers() {
     delete data.editId;
     const old = editId ? history.get(editId) : null;
     const { total } = gen.buildLines(data.lines);
-    const { docx, pdf } = await gen.generate(data, config, { render: htmlToPdf });
+    const { docx, pdf } = await gen.generate(data, withLogo(config), { render: htmlToPdf });
     if (old) {
       // Editing: drop the old entry, and its files if the name changed.
       for (const f of [old.docx, old.pdf]) {

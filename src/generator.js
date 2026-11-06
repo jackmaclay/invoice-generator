@@ -114,6 +114,10 @@ async function generate(data, config, { outDir, render } = {}) {
   return { docx: null, pdf };
 }
 
+// The project is optional (it can be switched off in Settings), so emails leave it out when empty.
+const forProject = (data) => (present(data.project) ? ` for ${data.project}` : '');
+const projectRow = (data) => (present(data.project) ? [['Project', data.project]] : []);
+
 const firstName = (billTo) => (billTo.split(',')[0].trim().split(/\s+/)[0]) || 'there';
 
 // Valid-until date for a quote, as a long date.
@@ -147,30 +151,30 @@ function buildEmail(data, total, config, sender) {
   let card;
   if (kind === 'quote') {
     card = {
-      badge: 'QUOTE', intro: `Please find quote ${data.number} for ${data.project} attached.`,
-      rows: [['Quote', data.number], ['Project', data.project], ['Total', money(total)], ['Valid until', validUntil(data)]],
+      badge: 'QUOTE', intro: `Please find quote ${data.number}${forProject(data)} attached.`,
+      rows: [['Quote', data.number], ...projectRow(data), ['Total', money(total)], ['Valid until', validUntil(data)]],
       close: 'Let me know if you would like to go ahead and I will turn it into an invoice.',
     };
   } else if (kind === 'credit') {
     const rows = [['Credit note', data.number]];
     if (present(data.credit_for)) rows.push(['For invoice', data.credit_for]);
-    rows.push(['Project', data.project], ['Credit', money(Math.abs(total))]);
+    rows.push(...projectRow(data), ['Credit', money(Math.abs(total))]);
     card = {
-      badge: 'CREDIT NOTE', intro: `Please find credit note ${data.number} for ${data.project} attached.`, rows,
+      badge: 'CREDIT NOTE', intro: `Please find credit note ${data.number}${forProject(data)} attached.`, rows,
       close: 'This reduces the amount you owe me.',
     };
   } else {
     const extras = Object.fromEntries(paymentExtras(data, config).map(([l, v]) => [l.replace(/:$/, ''), v]));
-    const rows = [['Invoice', data.number], ['Project', data.project], ['Amount due', money(total)]];
+    const rows = [['Invoice', data.number], ...projectRow(data), ['Amount due', money(total)]];
     if (extras['Payment due']) rows.push(['Payment due', extras['Payment due'].split(' (')[0]]);
     rows.push(['Payment reference', data.number]);
     card = {
-      badge: 'INVOICE', intro: `Please find invoice ${data.number} for ${data.project} attached.`, rows,
+      badge: 'INVOICE', intro: `Please find invoice ${data.number}${forProject(data)} attached.`, rows,
       close: 'Bank details are on the invoice. Please use the invoice number as the payment reference.',
     };
   }
   const { html, text } = emailCard({ ...card, greeting, sender });
-  return { subject: `${kindWord(kind)} ${data.number} - ${data.project}`, html, text };
+  return { subject: `${kindWord(kind)} ${data.number}${present(data.project) ? ` - ${data.project}` : ''}`, html, text };
 }
 
 // Overdue chasing. Level 1 is friendly, 2 asks for a date, 3 is the final reminder.
@@ -181,11 +185,11 @@ function buildReminder(data, balance, config, sender, { level = 1, dueISO: due =
   const dueText = due ? longDate(new Date(`${due}T12:00:00`)) : '';
   const was = dueText ? ` was due on ${dueText}` : ' is now overdue';
   const lead = [
-    `Just a quick reminder that invoice ${data.number} for ${data.project}${was}. If you have already paid, please ignore this and thank you.`,
-    `I am following up on invoice ${data.number} for ${data.project}, which${was} and is still unpaid. Could you let me know when I can expect payment?`,
-    `This is a final reminder about invoice ${data.number} for ${data.project}. It${dueText ? ` was due on ${dueText} and` : ''} is now ${daysOverdue || 'several'} days overdue. Please arrange payment this week, or tell me if there is a problem.`,
+    `Just a quick reminder that invoice ${data.number}${forProject(data)}${was}. If you have already paid, please ignore this and thank you.`,
+    `I am following up on invoice ${data.number}${forProject(data)}, which${was} and is still unpaid. Could you let me know when I can expect payment?`,
+    `This is a final reminder about invoice ${data.number}${forProject(data)}. It${dueText ? ` was due on ${dueText} and` : ''} is now ${daysOverdue || 'several'} days overdue. Please arrange payment this week, or tell me if there is a problem.`,
   ][lvl - 1];
-  const rows = [['Invoice', data.number], ['Project', data.project], ['Amount outstanding', money(balance)]];
+  const rows = [['Invoice', data.number], ...projectRow(data), ['Amount outstanding', money(balance)]];
   if (dueText) rows.push(['Was due', dueText]);
   rows.push(['Payment reference', data.number]);
   const subject = [`Reminder: invoice ${data.number}`, `Overdue: invoice ${data.number}`, `Final reminder: invoice ${data.number}`][lvl - 1];
