@@ -59,7 +59,7 @@ Built on branches in `.claude/worktrees/future-features`, not merged. They sit o
 
 - `feat/form-polish`: logo upload, drag to reorder lines, hide client address or project from the form.
 - `feat/templates`: bold and compact styles, text size, closing line.
-- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Translated: sidebar, new document form, a document's page with payments and sheets, Settings. Emails stay English.
+- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Every page is translated; emails stay English.
 - `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems).
 - `feat/cli-compat` (cross-platform + `cli-mode`): the CLI and MCP server with the logo, language, style, text size, closing line and hidden project honoured (`src/logo.js`, `src/ops.js`). Merge this one if `cli-mode` is going in too; otherwise merge `feat/cross-platform`.
 
@@ -67,8 +67,6 @@ Still to build (now unblocked, accounting is in `main`):
 
 - Receipts: a fourth document type, a receipt for a paid invoice.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
-- Translations: the Overview, Overdue, Expenses, Clients and Repeating pages and the reminder editor (`renderer.js`, `PAGES`) still read English in other languages.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
 
-- Translations: translate the Overview, Overdue, Expenses, Clients and Repeating pages and the reminder editor (`renderer.js`, `PAGES`); they still read English in other languages.

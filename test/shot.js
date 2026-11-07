@@ -167,6 +167,15 @@ app.whenReady().then(async () => {
     await shot(`8-${lang}-new`);
     await run(`document.querySelector('#history .row').click()`);
     await shot(`8-${lang}-detail`);
+    for (const page of ['overview', 'overdue', 'expenses', 'clients', 'recurring']) {
+      await run(`document.getElementById('nav-${page}').click()`);
+      await sleep(500);
+      await shot(`8-${lang}-${page}`);
+    }
+    await run(`document.getElementById('nav-settings').click()`);
+    await sleep(400);
+    await run(`document.querySelector('[data-rem="1"]').click()`);
+    await shot(`8-${lang}-reminder`);
   }
   await run(`document.getElementById('nav-settings').click()`);
   await sleep(400);
