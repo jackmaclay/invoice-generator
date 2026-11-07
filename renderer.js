@@ -20,8 +20,7 @@ const tail = (v) => (v ? '••••' + String(v).slice(-2) : '');
 const hides = (key) => String(S.values.FORM_HIDE || '').split(',').includes(key);
 const company = (billTo) => String(billTo).split(',').pop().trim();
 const pm = (pence) => (pence < 0 ? '-' : '') + gbp(Math.abs(pence) / 100);
-// Interface text comes from the main process (src/i18n.js) with English filling any gap. Pages that are not
-// converted yet (Overview, Overdue, Expenses, Clients, Repeating, the reminder editor) stay in English.
+// Interface text comes from the main process (src/i18n.js) with English filling any gap.
 const t = (key, vars) => String((S.strings && S.strings[key]) ?? key).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? vars[k] : m));
 // Stored dates are English long dates; this only changes how they are shown.
 const shownLong = (text) => {
@@ -29,6 +28,7 @@ const shownLong = (text) => {
   return m && MONTHS.includes(m[2]) ? t('date_fmt', { d: Number(m[1]), m: t(`month_${MONTHS.indexOf(m[2]) + 1}`), y: m[3] }) : text;
 };
 const kindWord = (k) => t(`k_${k}`);
+const statusLabel = (s) => (['draft', 'sent', 'paid'].includes(s) ? t(`st_${s}`) : STATUS_TAG[s] ? t(STATUS_TAG[s][0]) : s);
 const STATUS_TAG = { part: ['tag_part', 'blue'], void: ['tag_void', ''], credit: ['tag_credit', ''], converted: ['tag_converted', ''], overdue: ['tag_overdue', 'red'], paid: ['tag_paid', 'green'], sent: ['tag_sent', 'orange'] };
 // Payment methods are stored in English; only the label is translated.
 const METHODS = [['Bank transfer', 'm_bank'], ['Cash', 'm_cash'], ['Card', 'm_card'], ['Cheque', 'm_cheque'], ['Other', 'm_other']];
@@ -107,7 +107,7 @@ function renderSide() {
   }
   box.innerHTML = [...groups].map(([name, items]) => `<div class="group-h">${esc(name)}</div>` + items.map((e) =>
     `<button class="row${S.view === 'detail' && S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}"><span class="rn${e.voided ? ' void' : ''}">${esc(e.number)}</span>`
-    + `<span class="rp${e.voided ? ' void' : ''}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}" title="${e.effective}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
+    + `<span class="rp${e.voided ? ' void' : ''}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}" title="${esc(statusLabel(e.effective))}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
   box.querySelectorAll('.row').forEach((b) => { b.onclick = () => go('detail', b.dataset.id); });
 }
 
@@ -171,7 +171,7 @@ function fitPreview() {
   const iframe = frame.querySelector('iframe');
   if (iframe) { iframe.style.transform = `scale(${s})`; iframe.style.height = `${pageH}px`; }
   const label = box.querySelector('.pvzoom');
-  if (label) label.textContent = PV.zoom === 1 ? (PV.fill ? 'Fill' : 'Fit') : `${Math.round(PV.zoom * 100)}%`;
+  if (label) label.textContent = PV.zoom === 1 ? (PV.fill ? t('pv_fill') : t('pv_fit')) : `${Math.round(PV.zoom * 100)}%`;
 }
 window.addEventListener('resize', fitPreview);
 
@@ -204,7 +204,7 @@ function wheelOn(box, e, x, y, inFrame = false) {
 
 function stage(box) {
   if (!box.querySelector('.pvbox')) {
-    box.innerHTML = `<div class="pvtools"><button class="pvb pvx" data-z="close" title="Close" aria-label="Close">×</button><button class="pvb" data-z="out" title="Zoom out">−</button><button class="pvb pvzoom" data-z="fit" title="Fit to window">Fit</button><button class="pvb" data-z="in" title="Zoom in">+</button><button class="pvb" data-z="full" title="Full screen" aria-label="Full screen"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 1.5h3v3M10.5 1.5L7 5M4.5 10.5h-3v-3M1.5 10.5L5 7"/></svg></button></div>
+    box.innerHTML = `<div class="pvtools"><button class="pvb pvx" data-z="close" title="${esc(t('pv_close'))}" aria-label="${esc(t('pv_close'))}">×</button><button class="pvb" data-z="out" title="${esc(t('pv_out'))}">−</button><button class="pvb pvzoom" data-z="fit" title="${esc(t('pv_fit_title'))}">${t('pv_fit')}</button><button class="pvb" data-z="in" title="${esc(t('pv_in'))}">+</button><button class="pvb" data-z="full" title="${esc(t('pv_full'))}" aria-label="${esc(t('pv_full'))}"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 1.5h3v3M10.5 1.5L7 5M4.5 10.5h-3v-3M1.5 10.5L5 7"/></svg></button></div>
       <div class="pvbox"><div class="pvframe"></div></div>`;
     box.querySelector('[data-z=out]').onclick = () => stepZoom(-1);
     box.querySelector('[data-z=in]').onclick = () => stepZoom(1);
@@ -222,7 +222,7 @@ function showHTML(box, html) {
   const frame = stage(box);
   let iframe = frame.querySelector('iframe');
   if (!iframe) {
-    frame.innerHTML = '<iframe sandbox="allow-same-origin" title="Invoice preview"></iframe>';
+    frame.innerHTML = `<iframe sandbox="allow-same-origin" title="${esc(t('pv_frame'))}"></iframe>`;
     iframe = frame.querySelector('iframe');
     iframe.addEventListener('load', () => {
       const doc = iframe.contentDocument;
@@ -254,7 +254,7 @@ function requestPreview(build, delay) {
 }
 
 // ---------- new invoice ----------
-// Lines reorder by dragging the grip, or with Option + up/down while the grip is focused.
+// Lines reorder by dragging the grip, or with Option (Alt off the Mac) + up/down while the grip is focused.
 function wireGrip(row) {
   const grip = row.querySelector('.grip');
   grip.addEventListener('mousedown', () => {
@@ -295,7 +295,7 @@ const defaultRate = () => {
 function lineRow(v = {}, after = null) {
   const row = document.createElement('div');
   row.className = 'line';
-  row.innerHTML = `<button class="ico grip" title="${esc(t('reorder'))}" aria-label="${esc(t('reorder_label'))}">⠿</button>
+  row.innerHTML = `<button class="ico grip" title="${esc(t('reorder', { key: OS === 'mac' ? 'Option' : 'Alt' }))}" aria-label="${esc(t('reorder_label'))}">⠿</button>
     <input data-k="description" placeholder="${esc(t('description'))}"><input type="date" data-k="date">
     <input data-k="hours" inputmode="decimal" placeholder="${esc(t('hrs'))}"><input data-k="rate" inputmode="decimal" placeholder="${esc(t('rate'))}">
     <button class="ico dup" title="${esc(t('dup_line'))}">⧉</button><button class="ico del" title="${esc(t('remove'))}">×</button>`;
@@ -639,14 +639,16 @@ function viewDetail(entry) {
 }
 
 // ---------- overview, overdue, expenses, clients, repeating ----------
-const monthLabel = (key) => { const [y, m] = key.split('-'); return `${MONTHS[Number(m) - 1].slice(0, 3)} ${y}`; };
+const monthLabel = (key) => { const [y, m] = key.split('-'); return `${t(`month_${Number(m)}`)} ${y}`; };
+// Expense categories are stored in English; only the label is translated.
+const catLabel = (cats, c) => { const i = cats.indexOf(c); return i < 0 ? c : t(`cat_${i}`); };
 const infoRow = (k, v, cls = '') => `<div class="info"><span>${k}</span><span class="${cls}">${v}</span></div>`;
 const confirmButton = (button, opts, action) => {
   button.onclick = async () => { const c = await confirmDialog({ danger: true, ...opts }); if (c.ok) await action(c); };
 };
 
 async function viewOverview() {
-  $('#title').textContent = 'Overview';
+  $('#title').textContent = t('nav_overview');
   $('#view').innerHTML = '<div class="one" id="ov"></div>';
   const r = await api.summary(S.period || 'current');
   const box = $('#ov');
@@ -654,46 +656,45 @@ async function viewOverview() {
   if (!r.ok) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
   const m = r.summary;
   S.period = m.period;
-  box.innerHTML = `<div class="bar"><select id="ov-period" class="btn">${['all', ...m.years].map((y) => `<option value="${esc(y)}">${y === 'all' ? 'All time' : `Tax year ${esc(y)}`}</option>`).join('')}</select>
-      <span class="grow"></span><button class="btn" id="ov-inc">Export income CSV</button><button class="btn" id="ov-exp">Export expenses CSV</button></div>
-    <p class="cap">${m.period === 'all' ? 'All time' : `Tax year ${esc(m.period)} (6 April to 5 April)`}</p>
-    <div class="g">${infoRow('Invoiced', pm(m.invoiced))}${infoRow('Received', pm(m.received))}${infoRow('Expenses', pm(m.expenses))}${infoRow('Profit (received minus expenses)', `<b>${pm(m.profit)}</b>`)}</div>
-    <p class="cap">Owed right now</p>
-    <div class="g">${infoRow('Outstanding', pm(m.outstanding))}${infoRow('Overdue', pm(m.overdue), m.overdue ? 'od' : '')}</div>
-    <p class="cap">By month</p>
-    ${m.months.length ? `<table class="tbl"><thead><tr><th>Month</th><th>Invoiced</th><th>Received</th><th>Expenses</th></tr></thead><tbody>${m.months.map((x) =>
-      `<tr><td>${monthLabel(x.key)}</td><td>${pm(x.invoiced)}</td><td>${pm(x.received)}</td><td>${pm(x.expenses)}</td></tr>`).join('')}</tbody></table>` : '<div class="g"><div class="info"><span>Nothing in this period</span><span></span></div></div>'}
-    <p class="cap">By client</p>
-    ${m.clients.length ? `<table class="tbl"><thead><tr><th>Client</th><th>Invoiced</th><th>Received</th><th>Owed</th></tr></thead><tbody>${m.clients.map((x) =>
-      `<tr><td>${esc(x.client)}</td><td>${pm(x.invoiced)}</td><td>${pm(x.received)}</td><td>${pm(x.outstanding)}</td></tr>`).join('')}</tbody></table>` : '<div class="g"><div class="info"><span>No clients yet</span><span></span></div></div>'}
+  box.innerHTML = `<div class="bar"><select id="ov-period" class="btn">${['all', ...m.years].map((y) => `<option value="${esc(y)}">${y === 'all' ? t('all_time') : esc(t('tax_year', { y }))}</option>`).join('')}</select>
+      <span class="grow"></span><button class="btn" id="ov-inc">${t('export_income')}</button><button class="btn" id="ov-exp">${t('export_expenses')}</button></div>
+    <p class="cap">${m.period === 'all' ? t('all_time') : esc(t('tax_year_span', { y: m.period }))}</p>
+    <div class="g">${infoRow(t('invoiced'), pm(m.invoiced))}${infoRow(t('received'), pm(m.received))}${infoRow(t('expenses'), pm(m.expenses))}${infoRow(t('profit'), `<b>${pm(m.profit)}</b>`)}</div>
+    <p class="cap">${t('owed_cap')}</p>
+    <div class="g">${infoRow(t('outstanding'), pm(m.outstanding))}${infoRow(t('overdue'), pm(m.overdue), m.overdue ? 'od' : '')}</div>
+    <p class="cap">${t('by_month')}</p>
+    ${m.months.length ? `<table class="tbl"><thead><tr><th>${t('month')}</th><th>${t('invoiced')}</th><th>${t('received')}</th><th>${t('expenses')}</th></tr></thead><tbody>${m.months.map((x) =>
+      `<tr><td>${monthLabel(x.key)}</td><td>${pm(x.invoiced)}</td><td>${pm(x.received)}</td><td>${pm(x.expenses)}</td></tr>`).join('')}</tbody></table>` : `<div class="g"><div class="info"><span>${t('nothing_period')}</span><span></span></div></div>`}
+    <p class="cap">${t('by_client')}</p>
+    ${m.clients.length ? `<table class="tbl"><thead><tr><th>${t('client')}</th><th>${t('invoiced')}</th><th>${t('received')}</th><th>${t('owed')}</th></tr></thead><tbody>${m.clients.map((x) =>
+      `<tr><td>${esc(x.client)}</td><td>${pm(x.invoiced)}</td><td>${pm(x.received)}</td><td>${pm(x.outstanding)}</td></tr>`).join('')}</tbody></table>` : `<div class="g"><div class="info"><span>${t('no_clients')}</span><span></span></div></div>`}
     <div class="bar"><span class="note" id="msg"></span></div>`;
   $('#ov-period').value = m.period;
   $('#ov-period').onchange = () => { S.period = $('#ov-period').value; viewOverview(); };
   const exportIt = (what) => async () => {
     const x = await api.exportCSV(what, S.period);
     $('#msg').className = x.ok ? 'note ok' : 'note err';
-    $('#msg').textContent = x.ok ? `Saved ${x.file.split('/').pop()} (${x.rows} rows) in the _exports folder` : x.error;
+    $('#msg').textContent = x.ok ? t('exported', { file: x.file.split(/[\\/]/).pop(), rows: x.rows }) : x.error;
   };
   $('#ov-inc').onclick = exportIt('income');
   $('#ov-exp').onclick = exportIt('expenses');
 }
 
 function viewOverdue() {
-  $('#title').textContent = 'Overdue';
+  $('#title').textContent = t('nav_overdue');
   const late = S.history.filter((e) => e.effective === 'overdue').sort((a, b) => b.overdueDays - a.overdueDays);
   const total = late.reduce((a, e) => a + e.balance, 0);
-  if (!late.length) { $('#view').innerHTML = '<div class="empty">Nothing is overdue.</div>'; return; }
-  const ORD = ['friendly', 'second', 'final'];
+  if (!late.length) { $('#view').innerHTML = `<div class="empty">${t('nothing_overdue')}</div>`; return; }
   $('#view').innerHTML = `<div class="one">
     ${late.map((e) => {
     const c = clientFor(e.billTo);
     const last = (e.reminders || []).slice(-1)[0];
-    const next = e.remindersSent >= 3 ? 'All three sent' : e.reminderDue ? 'Due now' : `On ${longFromISO(e.remindOn)}`;
+    const next = e.remindersSent >= 3 ? t('all_sent') : e.reminderDue ? t('due_now') : t('on_date', { date: shownLong(longFromISO(e.remindOn)) });
     return `<div class="block" data-id="${esc(e.id)}"><p class="cap">${esc(company(e.billTo))} · ${esc(e.number)}</p><div class="g">
-      ${infoRow('Balance due', `<b>${esc(e.balanceText)}</b>`)}${infoRow('Due', `${esc(longFromISO(e.dueISO))} · ${e.overdueDays} day${e.overdueDays === 1 ? '' : 's'} overdue`, 'od')}
-      ${infoRow('Reminders sent', `${e.remindersSent}${last ? ` · last ${esc(longFromISO(last.date))}` : ''}`)}${infoRow('Next reminder', esc(next), e.reminderDue ? 'od' : '')}
-      ${c && c.email ? infoRow('Email', esc(c.email)) : ''}</div>
-      <div class="bar tight"><button class="btn primary" data-a="copy">Copy ${ORD[Math.min(2, e.remindersSent)]} reminder</button><button class="btn" data-a="log">Mark reminder sent</button><button class="btn" data-a="open">Open invoice</button><span class="note" data-m></span></div></div>`;
+      ${infoRow(t('balance_due'), `<b>${esc(e.balanceText)}</b>`)}${infoRow(t('due'), `${esc(shownLong(longFromISO(e.dueISO)))} · ${t(e.overdueDays === 1 ? 'overdue_one' : 'overdue_other', { n: e.overdueDays })}`, 'od')}
+      ${infoRow(t('reminders_sent'), `${e.remindersSent}${last ? ` · ${esc(t('last_on', { date: shownLong(longFromISO(last.date)) }))}` : ''}`)}${infoRow(t('next_reminder'), esc(next), e.reminderDue ? 'od' : '')}
+      ${c && c.email ? infoRow(t('email'), esc(c.email)) : ''}</div>
+      <div class="bar tight"><button class="btn primary" data-a="copy">${t(`copy_rem_${Math.min(2, e.remindersSent) + 1}`)}</button><button class="btn" data-a="log">${t('mark_sent')}</button><button class="btn" data-a="open">${t('open_invoice')}</button><span class="note" data-m></span></div></div>`;
   }).join('')}</div>`;
   document.querySelectorAll('.block[data-id]').forEach((blk) => {
     const id = blk.dataset.id;
@@ -702,7 +703,7 @@ function viewOverdue() {
       const r = await api.reminderEmail(id);
       if (!r.ok) { say(false, r.error); return; }
       const c = await api.copyEmail(r.email);
-      say(c.ok, c.ok ? `Copied. Subject: ${r.email.subject}` : c.error);
+      say(c.ok, c.ok ? t('copied_subject', { subject: r.email.subject }) : c.error);
     };
     blk.querySelector('[data-a=log]').onclick = async () => { await api.logReminder(id); await reload(); renderSide(); viewOverdue(); };
     blk.querySelector('[data-a=open]').onclick = () => go('detail', id);
@@ -710,24 +711,24 @@ function viewOverdue() {
 }
 
 async function viewExpenses() {
-  $('#title').textContent = 'Expenses';
+  $('#title').textContent = t('nav_expenses');
   const r = await api.expenses();
   if (S.view !== 'expenses') return;
   if (!r.ok) { $('#view').innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
   const total = r.items.reduce((a, x) => a + x.amount, 0);
-  $('#view').innerHTML = `<div class="one"><p class="cap">Add an expense</p><div class="g">
-    <div class="fr"><label>Date</label><input id="x-date" type="date" value="${today()}"></div>
-    <div class="fr"><label>Category</label><select id="x-cat">${r.categories.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
-    <div class="fr"><label>Description</label><input id="x-desc" placeholder="What it was for" autocomplete="off"></div>
-    <div class="fr"><label>Amount paid</label><input id="x-amt" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
-    <div class="fr"><label>VAT included</label><input id="x-vat" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
-    <div class="fr"><label>Receipt</label><span class="end"><span class="note" id="x-name"></span> <button class="linkbtn" id="x-pick">Choose file…</button></span></div></div>
-    <div class="bar"><button class="btn primary" id="x-add">Add expense</button><span class="note" id="msg"></span></div>
-    <p class="cap">${r.items.length} expense${r.items.length === 1 ? '' : 's'}</p>
-    ${r.items.length ? `<table class="tbl"><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>VAT</th><th></th></tr></thead><tbody>${r.items.map((x) =>
-    `<tr><td>${esc(dmyFromISO(x.date))}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${pm(x.amount)}</td><td>${pm(x.vat)}</td>
-      <td>${x.hasReceipt ? `<button class="linkbtn" data-r="${esc(x.id)}">Receipt</button> ` : ''}<button class="xbtn" data-x="${esc(x.id)}" title="Remove">×</button></td></tr>`).join('')}</tbody>
-      <tfoot><tr><td colspan="3">Total</td><td>${pm(total)}</td><td></td><td></td></tr></tfoot></table>` : '<div class="g"><div class="info"><span>No expenses yet</span><span></span></div></div>'}</div>`;
+  $('#view').innerHTML = `<div class="one"><p class="cap">${t('add_expense_cap')}</p><div class="g">
+    <div class="fr"><label>${t('date')}</label><input id="x-date" type="date" value="${today()}"></div>
+    <div class="fr"><label>${t('category')}</label><select id="x-cat">${r.categories.map((c) => `<option value="${esc(c)}">${esc(catLabel(r.categories, c))}</option>`).join('')}</select></div>
+    <div class="fr"><label>${t('description')}</label><input id="x-desc" placeholder="${esc(t('what_for'))}" autocomplete="off"></div>
+    <div class="fr"><label>${t('amount_paid')}</label><input id="x-amt" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
+    <div class="fr"><label>${t('vat_included')}</label><input id="x-vat" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
+    <div class="fr"><label>${t('receipt')}</label><span class="end"><span class="note" id="x-name"></span> <button class="linkbtn" id="x-pick">${t('choose_file')}</button></span></div></div>
+    <div class="bar"><button class="btn primary" id="x-add">${t('add_expense')}</button><span class="note" id="msg"></span></div>
+    <p class="cap">${r.items.length === 1 ? t('expenses_one') : t('expenses_n', { n: r.items.length })}</p>
+    ${r.items.length ? `<table class="tbl"><thead><tr><th>${t('date')}</th><th>${t('category')}</th><th>${t('description')}</th><th>${t('amount')}</th><th>${t('vat')}</th><th></th></tr></thead><tbody>${r.items.map((x) =>
+    `<tr><td>${esc(dmyFromISO(x.date))}</td><td>${esc(catLabel(r.categories, x.category))}</td><td>${esc(x.description)}</td><td>${pm(x.amount)}</td><td>${pm(x.vat)}</td>
+      <td>${x.hasReceipt ? `<button class="linkbtn" data-r="${esc(x.id)}">${t('receipt')}</button> ` : ''}<button class="xbtn" data-x="${esc(x.id)}" title="${esc(t('remove'))}">×</button></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="3">${t('total')}</td><td>${pm(total)}</td><td></td><td></td></tr></tfoot></table>` : `<div class="g"><div class="info"><span>${t('no_expenses')}</span><span></span></div></div>`}</div>`;
   let withReceipt = false;
   const msg = $('#msg');
   $('#x-pick').onclick = async () => {
@@ -741,25 +742,25 @@ async function viewExpenses() {
     viewExpenses();
   };
   document.querySelectorAll('[data-r]').forEach((b) => { b.onclick = async () => { const x = await api.openReceipt(b.dataset.r); if (!x.ok) { msg.className = 'note err'; msg.textContent = x.error; } }; });
-  document.querySelectorAll('[data-x]').forEach((b) => { confirmButton(b, { title: 'Delete this expense?', text: 'Its saved receipt is deleted too.', confirm: 'Delete' }, async () => { await api.removeExpense(b.dataset.x); viewExpenses(); }); });
+  document.querySelectorAll('[data-x]').forEach((b) => { confirmButton(b, { title: t('del_expense_title'), text: t('del_expense_text'), confirm: t('delete') }, async () => { await api.removeExpense(b.dataset.x); viewExpenses(); }); });
 }
 
 const splitName = (b) => { const i = String(b).lastIndexOf(','); return i < 0 ? [String(b).trim(), ''] : [b.slice(0, i).trim(), b.slice(i + 1).trim()]; };
 const joinName = (n, c) => [n.trim(), c.trim()].filter(Boolean).join(', ');
 function viewClients() {
-  $('#title').textContent = 'Clients';
+  $('#title').textContent = t('nav_clients');
   const owed = (c) => S.history.filter((e) => e.kind === 'invoice' && e.billTo.toLowerCase() === c.billTo.toLowerCase() && !e.voided && e.status !== 'draft').reduce((a, e) => a + e.balance, 0);
   const field = (k, label, ph, c, area) => `<div class="fr"><label>${label}</label>${area ? `<textarea data-k="${k}" placeholder="${ph}"></textarea>` : `<input data-k="${k}" placeholder="${ph}" autocomplete="off"${k === 'rate' || k === 'terms' ? ' inputmode="decimal"' : ''}>`}</div>`;
-  $('#view').innerHTML = `<div class="one"><p class="cap">Add a client</p><div class="g">
-    <div class="fr"><label>Name</label><input id="c-first" placeholder="Jane Smith" autocomplete="off"></div>
-    <div class="fr"><label>Company</label><input id="c-co" placeholder="Acme Ltd" autocomplete="off"></div>
-    <div class="fr"><label>Address</label><textarea id="c-addr" placeholder="Optional"></textarea></div></div>
-    <div class="bar"><button class="btn primary" id="c-add">Add client</button><span class="note" id="msg"></span></div>
-    ${S.clients.length ? S.clients.map((c, i) => `<div class="block" data-i="${i}"><button class="chead" data-head><span>${esc(c.billTo)}</span><span class="dim">${esc(pm(owed(c)))} owed · Edit</span></button><div class="g" hidden>
-      ${field('first', 'Name', 'Jane Smith', c)}${field('co', 'Company', 'Acme Ltd', c)}${field('email', 'Contact email', 'name@example.com', c)}${field('rate', 'Default rate', esc(S.values.DEFAULT_RATE || '20'), c)}${field('terms', 'Payment terms (days)', esc(S.values.PAYMENT_TERMS_DAYS || '14'), c)}
-      ${field('prefix', 'Number prefix', 'Automatic', c)}${field('address', 'Address', 'Optional', c, true)}${field('notes', 'Notes', 'Anything to remember', c, true)}
-      ${infoRow('Owed now', pm(owed(c)))}</div>
-      <div class="bar tight" hidden><button class="btn danger" data-del>Remove client</button></div></div>`).join('') : '<div class="empty">No clients yet. They are added when you save an invoice.</div>'}</div>`;
+  $('#view').innerHTML = `<div class="one"><p class="cap">${t('add_client_cap')}</p><div class="g">
+    <div class="fr"><label>${t('name')}</label><input id="c-first" placeholder="${esc(t('name_ph'))}" autocomplete="off"></div>
+    <div class="fr"><label>${t('company')}</label><input id="c-co" placeholder="${esc(t('company_ph'))}" autocomplete="off"></div>
+    <div class="fr"><label>${t('address')}</label><textarea id="c-addr" placeholder="${esc(t('optional'))}"></textarea></div></div>
+    <div class="bar"><button class="btn primary" id="c-add">${t('add_client')}</button><span class="note" id="msg"></span></div>
+    ${S.clients.length ? S.clients.map((c, i) => `<div class="block" data-i="${i}"><button class="chead" data-head><span>${esc(c.billTo)}</span><span class="dim">${esc(t('owed_edit', { amount: pm(owed(c)) }))}</span></button><div class="g" hidden>
+      ${field('first', t('name'), esc(t('name_ph')), c)}${field('co', t('company'), esc(t('company_ph')), c)}${field('email', t('contact_email'), 'name@example.com', c)}${field('rate', t('default_rate'), esc(S.values.DEFAULT_RATE || '20'), c)}${field('terms', t('terms_days'), esc(S.values.PAYMENT_TERMS_DAYS || '14'), c)}
+      ${field('prefix', t('number_prefix'), esc(t('automatic')), c)}${field('address', t('address'), esc(t('optional')), c, true)}${field('notes', t('notes'), esc(t('notes_ph')), c, true)}
+      ${infoRow(t('owed_now'), pm(owed(c)))}</div>
+      <div class="bar tight" hidden><button class="btn danger" data-del>${t('remove_client')}</button></div></div>`).join('') : `<div class="empty">${t('no_clients_long')}</div>`}</div>`;
   const msg = $('#msg');
   $('#c-add').onclick = async () => {
     const r = await api.addClient(joinName($('#c-first').value, $('#c-co').value), $('#c-addr').value);
@@ -779,38 +780,38 @@ function viewClients() {
       delete patch.first; delete patch.co;
       const r = await api.saveClient(c.billTo, patch);
       msg.className = r.ok ? 'note ok' : 'note err';
-      msg.textContent = r.ok ? `Saved ${company(c.billTo)}` : r.error;
+      msg.textContent = r.ok ? t('saved_name', { name: company(c.billTo) }) : r.error;
       if (r.ok) Object.assign(c, patch);
     };
     blk.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 500); });
-    confirmButton(blk.querySelector('[data-del]'), { title: `Remove ${company(c.billTo)}?`, text: 'Its invoices are left alone.', confirm: 'Remove' }, async () => { await api.removeClient(c.billTo); await reload(); viewClients(); });
+    confirmButton(blk.querySelector('[data-del]'), { title: t('remove_title', { name: company(c.billTo) }), text: t('remove_client_text'), confirm: t('remove') }, async () => { await api.removeClient(c.billTo); await reload(); viewClients(); });
   });
 }
 
 async function viewRecurring() {
-  $('#title').textContent = 'Repeating';
+  $('#title').textContent = t('nav_recurring');
   const r = await api.recurringList();
   if (S.view !== 'recurring') return;
   if (!r.ok) { $('#view').innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
   const drafts = S.history.filter((e) => e.recurringId && !e.pdf && !e.voided);
   const templates = S.history.filter((e) => (e.kind || 'invoice') === 'invoice' && !e.voided && e.data);
-  const every = (x) => (x === 'weekly' ? 'Every week' : 'Every month');
-  $('#view').innerHTML = `<div class="one"><div class="bar"><button class="btn primary" id="new-rep">New repeating invoice</button></div>
+  const every = (x) => (x === 'weekly' ? t('every_week') : t('every_month'));
+  $('#view').innerHTML = `<div class="one"><div class="bar"><button class="btn primary" id="new-rep">${t('new_repeating')}</button></div>
     <div class="g block" id="rep-new" hidden>
-      <div class="fr"><label>Use as template</label><select id="rn-tpl">${templates.map((e) => `<option value="${esc(e.id)}">${esc(e.number)} · ${esc(company(e.billTo))} · ${esc(e.total)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Repeat</label><select id="rn-every"><option value="monthly">Every month</option><option value="weekly">Every week</option></select></div>
-      <div class="fr"><label>Next draft on</label><input id="rn-start" type="date"></div>
-      <div class="fr"><label></label><button class="btn primary" id="rn-go">Start repeating</button></div>
+      <div class="fr"><label>${t('use_template')}</label><select id="rn-tpl">${templates.map((e) => `<option value="${esc(e.id)}">${esc(e.number)} · ${esc(company(e.billTo))} · ${esc(e.total)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('repeat_lbl')}</label><select id="rn-every"><option value="monthly">${t('every_month')}</option><option value="weekly">${t('every_week')}</option></select></div>
+      <div class="fr"><label>${t('next_draft')}</label><input id="rn-start" type="date"></div>
+      <div class="fr"><label></label><button class="btn primary" id="rn-go">${t('start_repeating')}</button></div>
       <div class="fr" id="rn-errrow" hidden><label></label><span class="note err end" id="rn-err"></span></div></div>
-    <p class="cap">Schedules</p>
-    ${r.items.length ? `<table class="tbl left" id="rep-table"><thead><tr><th>Client</th><th>Project</th><th>Repeats</th><th>Next draft</th><th class="n">Amount</th></tr></thead><tbody>${r.items.map((x) => `
-      <tr class="pick" data-id="${esc(x.id)}"><td>${esc(company(x.billTo))}${x.active ? '' : '<span class="tag">Paused</span>'}</td><td>${esc(x.project)}</td><td>${every(x.every)}</td><td>${esc(longFromISO(x.next))}</td><td class="n">${esc(x.totalText)}</td></tr>
-      <tr class="detail" data-for="${esc(x.id)}" hidden><td colspan="5"><div class="lines">${x.lines.map((l) => `<div>${esc(l.description || '')}${l.hours ? ` · ${esc(l.hours)} h` : ''}${l.rate ? ` at ${esc(l.rate)}` : ''}</div>`).join('')}</div>
-        <div class="bar tight"><button class="btn" data-a="toggle">${x.active ? 'Pause' : 'Resume'}</button><button class="btn danger" data-a="del">Stop repeating</button></div></td></tr>`).join('')}</tbody></table>`
-    : '<div class="g"><div class="info"><span>Nothing repeats yet</span><span></span></div></div>'}
-    <p class="cap">Drafts to review${drafts.length ? ` (${drafts.length})` : ''}</p>
+    <p class="cap">${t('schedules')}</p>
+    ${r.items.length ? `<table class="tbl left" id="rep-table"><thead><tr><th>${t('client')}</th>${hides('project') ? '' : `<th>${t('project')}</th>`}<th>${t('repeats')}</th><th>${t('next_draft')}</th><th class="n">${t('amount')}</th></tr></thead><tbody>${r.items.map((x) => `
+      <tr class="pick" data-id="${esc(x.id)}"><td>${esc(company(x.billTo))}${x.active ? '' : `<span class="tag">${t('paused')}</span>`}</td>${hides('project') ? '' : `<td>${esc(x.project)}</td>`}<td>${every(x.every)}</td><td>${esc(shownLong(longFromISO(x.next)))}</td><td class="n">${esc(x.totalText)}</td></tr>
+      <tr class="detail" data-for="${esc(x.id)}" hidden><td colspan="${hides('project') ? 4 : 5}"><div class="lines">${x.lines.map((l) => `<div>${esc(l.description || '')}${l.hours ? ` · ${esc(t('hours_short', { n: l.hours }))}` : ''}${l.rate ? ` ${esc(t('at_rate', { rate: l.rate }))}` : ''}</div>`).join('')}</div>
+        <div class="bar tight"><button class="btn" data-a="toggle">${x.active ? t('pause') : t('resume')}</button><button class="btn danger" data-a="del">${t('stop_repeating')}</button></div></td></tr>`).join('')}</tbody></table>`
+    : `<div class="g"><div class="info"><span>${t('nothing_repeats')}</span><span></span></div></div>`}
+    <p class="cap">${t('drafts_review')}${drafts.length ? ` (${drafts.length})` : ''}</p>
     ${drafts.length ? `<table class="tbl left"><tbody>${drafts.map((e) => `<tr class="pick" data-d="${esc(e.id)}"><td>${esc(e.number)}</td><td>${esc(company(e.billTo))}</td><td class="n">${esc(e.total)}</td></tr>`).join('')}</tbody></table>`
-    : '<div class="g"><div class="info"><span>No drafts waiting</span><span></span></div></div>'}</div>`;
+    : `<div class="g"><div class="info"><span>${t('no_drafts')}</span><span></span></div></div>`}</div>`;
   document.querySelectorAll('[data-d]').forEach((row) => { row.onclick = () => go('detail', row.dataset.d); });
   document.querySelectorAll('tr.pick[data-id]').forEach((row) => {
     row.onclick = () => { const d = document.querySelector(`tr.detail[data-for="${row.dataset.id}"]`); d.hidden = !d.hidden; row.classList.toggle('open', !d.hidden); };
@@ -818,7 +819,7 @@ async function viewRecurring() {
   document.querySelectorAll('tr.detail').forEach((row) => {
     const sch = r.items.find((x) => x.id === row.dataset.for);
     row.querySelector('[data-a=toggle]').onclick = async () => { await api.updateRecurring(sch.id, { active: !sch.active }); viewRecurring(); };
-    confirmButton(row.querySelector('[data-a=del]'), { title: `Stop repeating ${company(sch.billTo)}?`, text: 'Drafts already made are kept.', confirm: 'Stop repeating' }, async () => { await api.removeRecurring(sch.id); viewRecurring(); });
+    confirmButton(row.querySelector('[data-a=del]'), { title: t('stop_title', { name: company(sch.billTo) }), text: t('stop_text'), confirm: t('stop_repeating') }, async () => { await api.removeRecurring(sch.id); viewRecurring(); });
   });
   const startFor = () => {
     const e = templates.find((x) => x.id === $('#rn-tpl').value);
@@ -831,7 +832,7 @@ async function viewRecurring() {
   $('#rn-go').onclick = async () => {
     $('#rn-errrow').hidden = true;
     const bad = (text) => { $('#rn-err').textContent = text; $('#rn-errrow').hidden = false; shake($('#rn-go')); };
-    if (!$('#rn-tpl').value) { bad('Save an invoice first to use as a template'); return; }
+    if (!$('#rn-tpl').value) { bad(t('need_template')); return; }
     const res = await api.addRecurring($('#rn-tpl').value, $('#rn-every').value, $('#rn-start').value);
     if (!res.ok) { bad(res.error); return; }
     await reload(); renderSide(); viewRecurring();
@@ -852,8 +853,8 @@ function typedValues() {
 function settingsPreview() {
   const values = S.collect ? S.collect() : typedValues();
   const data = {
-    number: 'AL-2026-001', date: longFromISO(today()), bill_to: 'Jane Smith, Acme Ltd', bill_to_address: '1 High Street\nTown, AB1 2CD', project: 'Website redesign',
-    lines: [{ date: dmyFromISO(today()), description: 'Development work', hours: '8', rate: values.DEFAULT_RATE || '20' }],
+    number: 'AL-2026-001', date: longFromISO(today()), bill_to: 'Jane Smith, Acme Ltd', bill_to_address: '1 High Street\nTown, AB1 2CD', project: t('project_ph'),
+    lines: [{ date: dmyFromISO(today()), description: t('sample_work'), hours: '8', rate: values.DEFAULT_RATE || '20' }],
   };
   requestPreview(() => api.previewHtml({ data, config: values }), 120);
 }
@@ -864,24 +865,23 @@ const REMINDER_DEFAULT = [
   'This is a final reminder about invoice {number} for {project}. It was due on {due} and is now {days} days overdue. Please arrange payment this week, or tell me if there is a problem.',
 ];
 function viewReminder(n) {
-  const names = ['First', 'Second', 'Final'];
-  $('#title').textContent = `${names[n - 1]} reminder`;
-  const vars = [['{number}', 'Invoice number'], ['{project}', 'Project'], ['{due}', 'Due date'], ['{days}', 'Days overdue']];
-  $('#view').innerHTML = `<div class="one"><div class="bar tight">${vars.map(([v, l]) => `<button class="btn" data-v="${v}">${l}</button>`).join('')}</div>
-    <div class="g block"><textarea id="rem-text" class="big" placeholder="${esc(REMINDER_DEFAULT[n - 1])}"></textarea></div>
-    <div class="bar"><button class="btn primary" id="rem-save">Save</button><button class="btn" id="rem-reset">Use default</button><button class="btn" id="rem-back">Back</button><span class="note" id="msg"></span></div></div>`;
-  const t = $('#rem-text');
-  t.value = S.values[`REMINDER_${n}`] || REMINDER_DEFAULT[n - 1];
-  document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => { t.setRangeText(b.dataset.v, t.selectionStart, t.selectionEnd, 'end'); t.focus(); }; });
+  $('#title').textContent = t(`rem_${n}`);
+  const vars = [['{number}', t('v_number')], ['{project}', t('project')], ['{due}', t('v_due')], ['{days}', t('v_days')]];
+  $('#view').innerHTML = `<div class="one"><div class="bar tight">${vars.map(([v, l]) => `<button class="btn" data-v="${v}">${esc(l)}</button>`).join('')}</div>
+    <div class="g block"><textarea id="rem-text" class="big" placeholder="${esc(REMINDER_DEFAULT[n - 1])}"></textarea></div>${S.lang && S.lang !== 'en' ? `<p class="note">${t('rem_english')}</p>` : ''}
+    <div class="bar"><button class="btn primary" id="rem-save">${t('save')}</button><button class="btn" id="rem-reset">${t('use_default')}</button><button class="btn" id="rem-back">${t('back')}</button><span class="note" id="msg"></span></div></div>`;
+  const box = $('#rem-text');
+  box.value = S.values[`REMINDER_${n}`] || REMINDER_DEFAULT[n - 1];
+  document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => { box.setRangeText(b.dataset.v, box.selectionStart, box.selectionEnd, 'end'); box.focus(); }; });
   const save = async (text) => {
     const r = await api.saveConfig({ ...S.values, [`REMINDER_${n}`]: text });
     if (!r.ok) { $('#msg').className = 'note err'; $('#msg').textContent = r.error; return; }
     await reload(); go('settings');
   };
-  $('#rem-save').onclick = () => save(t.value.trim() === REMINDER_DEFAULT[n - 1] ? '' : t.value);
-  $('#rem-reset').onclick = () => { t.value = REMINDER_DEFAULT[n - 1]; t.focus(); };
+  $('#rem-save').onclick = () => save(box.value.trim() === REMINDER_DEFAULT[n - 1] ? '' : box.value);
+  $('#rem-reset').onclick = () => { box.value = REMINDER_DEFAULT[n - 1]; box.focus(); };
   $('#rem-back').onclick = () => go('settings');
-  t.focus();
+  box.focus();
 }
 function viewSettings() {
   $('#title').textContent = t('settings');
@@ -901,7 +901,7 @@ function viewSettings() {
       <div class="fr"><label>${t('logo')}</label><div class="logo-pick end"><img class="logo-thumb" id="logo-img" alt="" title="${esc(t('change_logo'))}" hidden>
         <button class="link" id="logo-choose">${t('choose')}</button><button class="link" id="logo-clear" hidden>${t('remove')}</button></div></div>
       <div class="fr"><label>${t('accent')}</label><div class="swatches" id="accent">
-        ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(a.name)}" style="background:#${a.hex}"></button>`).join('')}</div></div>
+        ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(t(`acc_${a.name}`))}" style="background:#${a.hex}"></button>`).join('')}</div></div>
       <div class="fr"><label>${t('text_size')}</label><select id="size">${(S.textSizes || []).map((a) => `<option value="${a}">${t(`size_${a}`)}</option>`).join('')}</select></div>
       <div class="fr"><label>${t('font')}</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.name ? f.label : t('font_match'))}</option>`).join('')}</select></div>
       <div class="fr"><label>${t('language')}</label><select id="language">${(S.langs || []).map((l) => `<option value="${l.code}">${esc(l.name)}</option>`).join('')}</select></div>

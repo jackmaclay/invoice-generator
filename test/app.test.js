@@ -273,6 +273,11 @@ test('languages: every language covers every English key, with the same placehol
     assert.deepEqual(Object.keys(dict).filter((k) => !(k in en)), [], `${code} has keys English lacks`);
   }
   assert.equal(i18n.translator('xx')('save'), 'Save');
+  // Expense categories and accent colours are stored in English and labelled by key.
+  const { CATEGORIES } = require('../src/expenses');
+  CATEGORIES.forEach((c, i) => assert.equal(en[`cat_${i}`], c));
+  assert.equal(en.cat_9, undefined);
+  for (const a of cfg.ACCENTS) assert.equal(en[`acc_${a.name}`], a.name);
   assert.equal(i18n.translator('de')('hours_n', { n: 3 }), '3 Stunden');
 });
 
