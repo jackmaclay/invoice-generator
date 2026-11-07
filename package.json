@@ -10,7 +10,9 @@
     "build": "./scripts/build-mac.sh",
     "hotfix": "./scripts/hotfix.sh",
     "icon": "./scripts/make-icon.sh",
-    "dev": "node scripts/dev.js"
+    "dev": "node scripts/dev.js",
+    "cli": "./scripts/invoice",
+    "dev:cli": "INVOICE_DEV=1 INVOICE_USERDATA=.dev/userdata INVOICE_OUT=.dev/invoices INVOICE_LOG=.dev/logs ./scripts/invoice"
   },
   "license": "MIT",
   "private": true,
