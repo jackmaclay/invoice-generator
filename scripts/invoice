@@ -1,0 +1,10 @@
+#!/bin/sh
+# Command line for the Invoice app. Link it onto the PATH: ln -s "$PWD/scripts/invoice" /usr/local/bin/invoice
+# Finds the app (INVOICE_APP, /Applications, ~/Applications, then this repo's dist/) and runs it headless.
+here=$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd)
+for app in "$INVOICE_APP" /Applications/Invoice.app "$HOME/Applications/Invoice.app" "$here"/../dist/mac-arm64/Invoice.app "$here"/../dist/mac/Invoice.app; do
+  if [ -n "$app" ] && [ -x "$app/Contents/MacOS/Invoice" ]; then exec "$app/Contents/MacOS/Invoice" --cli "$@"; fi
+done
+if [ -x "$here/../node_modules/.bin/electron" ]; then exec "$here/../node_modules/.bin/electron" "$here/.." --cli "$@"; fi
+echo '{"ok":false,"error":"Invoice.app not found. Build it with npm run build or set INVOICE_APP."}' >&2
+exit 1
