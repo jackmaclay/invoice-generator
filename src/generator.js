@@ -68,7 +68,7 @@ function paymentExtras(data, config) {
   if (days && issued) {
     const due = new Date(issued);
     due.setDate(due.getDate() + Number(days));
-    extras.push(['Payment due:', `${longDate(due)} (${days} days)`]);
+    extras.push(['Payment due:', `${longDate(due)} (${days} ${Number(days) === 1 ? 'day' : 'days'})`]);
   }
   return extras;
 }

@@ -530,7 +530,7 @@ function viewDetail(entry) {
   const showPay = kind === 'invoice' && stored && !entry.voided && (payRows || payForm);
   const hasFile = !!entry.pdf;
   $('#view').innerHTML = `<div class="cols"><div>
-    <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${esc(kindWord(kind).toUpperCase())}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) ? `<span class="tag ${tag[1]}">${esc(t(tag[0]))}</span>` : ''}</h1>
+    <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${esc(kindWord(kind).toUpperCase())}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) && !(kind === 'credit' && status === 'credit') ? `<span class="tag ${tag[1]}">${esc(t(tag[0]))}</span>` : ''}</h1>
     <div class="g">${rows}</div>
     ${stored && segs.length && !entry.voided ? `<p class="cap">${t('status')}</p><div class="seg" id="seg">${segment}</div>` : ''}
     ${showPay ? `<p class="cap">${t('payments')}</p><div class="g">${payRows}${payForm}</div>${canPay ? '<p class="note err perr" id="p-err" hidden></p>' : ''}` : ''}
