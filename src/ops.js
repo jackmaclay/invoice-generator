@@ -9,6 +9,7 @@ const { summarise, events, taxYearOf } = require('./summary');
 const { toCSV } = require('./csv');
 const { advance, buildDraft, addDaysISO } = require('./recurring');
 const { CATEGORIES } = require('./expenses');
+const { translator } = require('./i18n');
 const logo = require('./logo');
 
 // Everything the app does with invoices, clients, payments and expenses, as plain functions that return data
@@ -247,7 +248,9 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
       // The extra comes back as a credit note draft, for review and a PDF like a repeating draft.
       gen.setCurrency(store.load().CURRENCY);
       const number = gen.nextNumber(`CN${String(entry.number).split('-')[0]}`, Number(date.slice(0, 4)), history.list().map((e) => e.number));
-      history.add(acc.creditDraft(entry, over, number, date));
+      // The line is printed on the credit note, so it is written in the invoice language.
+      const line = translator(store.load().LANGUAGE)('overpay_line', { number: entry.number });
+      history.add(acc.creditDraft(entry, over, number, date, line));
     }
   }
 

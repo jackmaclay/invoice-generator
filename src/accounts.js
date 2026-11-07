@@ -51,13 +51,13 @@ function settle(entry, credited, today) {
 }
 
 // A credit note draft (no PDF yet) for money received beyond an invoice's balance.
-function creditDraft(entry, excessPence, number, dateISO) {
+function creditDraft(entry, excessPence, number, dateISO, description = `Overpayment on ${entry.number}`) {
   const d = entry.data;
   const [y, m, day] = dateISO.split('-');
   const data = {
     kind: 'credit', credit_for: entry.number, number, date: gen.longDate(new Date(`${dateISO}T12:00:00`)), bill_to: d.bill_to,
     bill_to_address: d.bill_to_address || '', project: d.project,
-    lines: [{ date: `${day}/${m}/${y}`, description: `Overpayment on ${entry.number}`, hours: '1', rate: String(-excessPence / 100) }],
+    lines: [{ date: `${day}/${m}/${y}`, description, hours: '1', rate: String(-excessPence / 100) }],
   };
   const { total } = gen.buildLines(data.lines);
   return {
