@@ -178,8 +178,9 @@ function registerHandlers() {
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
   ipcMain.handle('config:save', guard('config:save', async (posted) => {
-    // The logo only changes through logo:pick and logo:remove, so a save racing them can't undo it.
-    const merged = { ...cfg.mergeSaved(store.load(), posted), LOGO: store.load().LOGO || '' };
+    // The window leaves LOGO out (logo:pick and logo:remove own it), so a save racing them can't undo it.
+    const current = store.load();
+    const merged = { ...cfg.mergeSaved(current, posted), ...('LOGO' in posted ? {} : { LOGO: current.LOGO || '' }) };
     const problem = cfg.validate(merged);
     if (problem) throw new Error(problem);
     await store.save(merged);

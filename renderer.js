@@ -943,7 +943,6 @@ function viewSettings() {
     values.CURRENCY = $('#currency').value;
     values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value;
     values.KEEP_HISTORY = keep ? 'on' : 'off';
-    values.LOGO = S.values.LOGO || '';
     values.FORM_HIDE = [...hiddenNow].join(',');
     return values;
   };
