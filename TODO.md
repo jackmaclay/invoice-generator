@@ -28,7 +28,7 @@ Done by Jack on 2026-11-06 in the dev app: part-paid invoice, quote conversion, 
 - [ ] Clients: edit rate and terms; a new document for that client picks them up.
 - [ ] Light mode, dark mode, and the window at its smallest size.
 - [ ] Back up `<Invoices>/_app-data`, then `npm run build` and open your real history in the built app. Check Overview totals against what you expect.
-- [ ] Commit `accounting-ui`, merge `main` into it, bump `package.json` (1.0.0 now). The CLI session merges `accounting-ui` after that.
+- [x] Commit `accounting-ui`, merge `main` into it, bump to 1.1.0. Merged (d253462). 2026-11-07: 1.1.0 built, app notarised and stapled, `main` pushed, tagged `v1.1.0`. The dmg was notarised and stapled separately.
 
 ## Payments and status flow (rethink)
 
@@ -41,21 +41,33 @@ Payments and part payments, quotes to invoice, recurring drafts, income summary 
 - Unchecked: the new pages in the running app against real data, the Choose file dialog for receipts (not driven by tests), Copy reminder pasted into Gmail.
 - Open: expenses use the gross amount (right for a business not registered for VAT); a VAT-registered business would want net. Quotes are valid for a fixed 30 days (no setting yet). Credit notes only apply to the invoice they name.
 
+## CLI for AI and scripts (built 2026-11-06 on branch `cli-mode`, on top of `main` with accounting; not merged to `main`)
+
+Headless mode so an AI agent or script can run the app: `Invoice --cli <command> --json`, with an `invoice` shim on the PATH.
+
+- Step 1: move the logic out of the `ipcMain.handle` bodies in `main.js` into `src/ops.js` (takes the stores, returns plain data). IPC and CLI both call it; behaviour unchanged, tests cover it.
+- Step 2: `src/cli.js` in the Electron main process: parse args, skip the window and the single-instance lock, run an op, print JSON, exit with a code. PDFs still render through `src/pdf.js`; bank details still come from the keychain.
+- Step 3: the running window reloads when `history.json` or `clients.json` change on disk.
+- Step 4: `invoice mcp` (stdio MCP server over the same ops) and a README section for agents.
+- Rules: no command prints profile values or bank details; delete, void and clear need `--yes`; `--dry-run` on writes; no sending email.
+- Unchecked: the window refreshing live on a real CLI write, the packaged app's keychain prompt on first CLI use, `npm run build` with the new files, the `ln -s` shim against an installed app.
+- Commands: `next`, `list`, `show`, `create` (JSON on stdin), `edit`, `status`, `pay`, `void`, `remind`, `clients`, `expenses`, `summary`, `export`, `doctor`.
+
 ## Future features (gaps vs Manta, github.com/hql287/Manta, checked 2026-11-06)
 
-Built on branches in `.claude/worktrees/future-features`, not merged. They stack, so merging `feat/cross-platform` brings in all four:
+Built on branches in `.claude/worktrees/future-features`, not merged. They sit on `main` with accounting merged (re-merged 2026-11-06) and stack, so merging `feat/cli-compat` brings in all of them:
 
-- `feat/form-polish` (from main): logo upload, drag to reorder lines, hide client address or project from the form.
-- `feat/templates` (from main): bold and compact styles, text size, closing line.
-- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Emails stay English.
+- `feat/form-polish`: logo upload, drag to reorder lines, hide client address or project from the form.
+- `feat/templates`: bold and compact styles, text size, closing line.
+- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Translated: sidebar, new document form, a document's page with payments and sheets, Settings. Emails stay English.
 - `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems).
+- `feat/cli-compat` (cross-platform + `cli-mode`): the CLI and MCP server with the logo, language, style, text size, closing line and hidden project honoured (`src/logo.js`, `src/ops.js`). Merge this one if `cli-mode` is going in too; otherwise merge `feat/cross-platform`.
 
-Still to build, and they need `accounting-ui` merged first because they sit on its payments and status code:
+Still to build (now unblocked, accounting is in `main`):
 
 - Receipts: a fourth document type, a receipt for a paid invoice.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
-
-Merging these with `accounting-ui` will conflict in `renderer.js`, `app.css`, `src/invoice.js`, `src/config.js` and the tests. Resolve when the second of the two lands.
+- Translations: the Overview, Overdue, Expenses, Clients and Repeating pages and the reminder editor (`renderer.js`, `PAGES`) still read English in other languages.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
 
