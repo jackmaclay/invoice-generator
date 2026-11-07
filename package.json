@@ -42,7 +42,7 @@
       ],
       "hardenedRuntime": true
     },
-    "copyright": "Copyright \u00a9 2026 Jack Maclay",
+    "copyright": "Copyright © 2026 Jack Maclay",
     "dmg": {
       "sign": true,
       "title": "Invoice ${version}"
