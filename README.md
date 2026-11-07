@@ -49,6 +49,7 @@ npm run dev:cli -- list                                against the made-up data 
 - `invoice mcp` is an MCP server over stdio with the same commands as `invoice_*` tools: `claude mcp add invoice -- /usr/local/bin/invoice mcp`.
 - The open window refreshes when the command line changes the data (not while a form or settings field is being edited).
 - The logic is in `src/ops.js`, shared by the window and the CLI; the command table is `src/cli.js`, the MCP server `src/mcp.js`. The first run may ask the keychain for access to the profile.
+
 The command line uses the same Settings as the window: the logo, language, style, text size and closing line shape the PDF it saves, and `project` may be left out of `create` when the Project field is switched off in Settings. `scripts/invoice` is a shell script, so the CLI is Mac and Linux only.
 
 ## Accounting
