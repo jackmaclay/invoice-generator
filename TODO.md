@@ -58,10 +58,10 @@ Headless mode so an AI agent or script can run the app: `Invoice --cli <command>
 
 Built on branches in `.claude/worktrees/future-features`, not merged. Re-merged on `main` after v1.1.0 (with the CLI) on 2026-11-07 and reviewed; they stack, so merging `feat/cross-platform` brings in all of them:
 
-- `feat/form-polish`: logo upload, drag to reorder lines, hide client address or project from the form. The CLI honours the logo and the hidden project (`src/logo.js`, `src/ops.js`).
+- `feat/form-polish`: logo upload, drag to reorder lines, hide client address or project from the form (and from the invoice and the Repeating list). The CLI honours the logo and the hidden project (`src/logo.js`, `src/ops.js`).
 - `feat/templates`: bold and compact styles, text size, closing line.
-- `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Translated: sidebar, new document form, a document's page with payments and sheets, Settings. Emails stay English.
-- `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems). The CLI shell script is Mac and Linux only.
+- `feat/translations` (form-polish + templates): Spanish, French, German for the whole interface and the invoice. Emails and reminders stay English.
+- `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems). Alt replaces Option in shortcuts off the Mac. The CLI shell script is Mac and Linux only.
 - Unchecked: the logo dialog, dragging lines and the language switch in the running app (screenshots only).
 - `wip/early-accounting-draft`: an old uncommitted accounting draft from the main checkout, kept as a backup; superseded, can be deleted.
 
@@ -69,6 +69,5 @@ Still to build (now unblocked, accounting is in `main`):
 
 - Receipts: a fourth document type, a receipt for a paid invoice.
 - Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
-- Translations: the Overview, Overdue, Expenses, Clients and Repeating pages and the reminder editor (`renderer.js`, `PAGES`) still read English in other languages.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
