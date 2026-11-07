@@ -28,7 +28,7 @@ Done by Jack on 2026-11-06 in the dev app: part-paid invoice, quote conversion, 
 - [ ] Clients: edit rate and terms; a new document for that client picks them up.
 - [ ] Light mode, dark mode, and the window at its smallest size.
 - [ ] Back up `<Invoices>/_app-data`, then `npm run build` and open your real history in the built app. Check Overview totals against what you expect.
-- [ ] Commit `accounting-ui`, merge `main` into it, bump `package.json` (1.0.0 now). The CLI session merges `accounting-ui` after that.
+- [x] Commit `accounting-ui`, merge `main` into it, bump to 1.1.0. Merged (d253462). 2026-11-07: 1.1.0 built, app notarised and stapled, `main` pushed, tagged `v1.1.0`. The dmg is signed but not stapled; the app inside is fine.
 
 ## Payments and status flow (rethink)
 
