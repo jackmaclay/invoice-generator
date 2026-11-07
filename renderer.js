@@ -776,9 +776,9 @@ async function viewRecurring() {
       <div class="fr"><label></label><button class="btn primary" id="rn-go">Start repeating</button></div>
       <div class="fr" id="rn-errrow" hidden><label></label><span class="note err end" id="rn-err"></span></div></div>
     <p class="cap">Schedules</p>
-    ${r.items.length ? `<table class="tbl left" id="rep-table"><thead><tr><th>Client</th><th>Project</th><th>Repeats</th><th>Next draft</th><th class="n">Amount</th></tr></thead><tbody>${r.items.map((x) => `
-      <tr class="pick" data-id="${esc(x.id)}"><td>${esc(company(x.billTo))}${x.active ? '' : '<span class="tag">Paused</span>'}</td><td>${esc(x.project)}</td><td>${every(x.every)}</td><td>${esc(longFromISO(x.next))}</td><td class="n">${esc(x.totalText)}</td></tr>
-      <tr class="detail" data-for="${esc(x.id)}" hidden><td colspan="5"><div class="lines">${x.lines.map((l) => `<div>${esc(l.description || '')}${l.hours ? ` · ${esc(l.hours)} h` : ''}${l.rate ? ` at ${esc(l.rate)}` : ''}</div>`).join('')}</div>
+    ${r.items.length ? `<table class="tbl left" id="rep-table"><thead><tr><th>Client</th>${hides('project') ? '' : '<th>Project</th>'}<th>Repeats</th><th>Next draft</th><th class="n">Amount</th></tr></thead><tbody>${r.items.map((x) => `
+      <tr class="pick" data-id="${esc(x.id)}"><td>${esc(company(x.billTo))}${x.active ? '' : '<span class="tag">Paused</span>'}</td>${hides('project') ? '' : `<td>${esc(x.project)}</td>`}<td>${every(x.every)}</td><td>${esc(longFromISO(x.next))}</td><td class="n">${esc(x.totalText)}</td></tr>
+      <tr class="detail" data-for="${esc(x.id)}" hidden><td colspan="${hides('project') ? 4 : 5}"><div class="lines">${x.lines.map((l) => `<div>${esc(l.description || '')}${l.hours ? ` · ${esc(l.hours)} h` : ''}${l.rate ? ` at ${esc(l.rate)}` : ''}</div>`).join('')}</div>
         <div class="bar tight"><button class="btn" data-a="toggle">${x.active ? 'Pause' : 'Resume'}</button><button class="btn danger" data-a="del">Stop repeating</button></div></td></tr>`).join('')}</tbody></table>`
     : '<div class="g"><div class="info"><span>Nothing repeats yet</span><span></span></div></div>'}
     <p class="cap">Drafts to review${drafts.length ? ` (${drafts.length})` : ''}</p>
