@@ -158,6 +158,7 @@ const en = {
   rem_english: 'Reminder emails are written in English unless you change the text here.',
   pv_close: 'Close', pv_out: 'Zoom out', pv_in: 'Zoom in', pv_fit_title: 'Fit to window', pv_fit: 'Fit', pv_fill: 'Fill', pv_full: 'Full screen', pv_frame: 'Invoice preview', sample_work: 'Development work',
   acc_Blue: 'Blue', acc_Violet: 'Violet', acc_Green: 'Green', acc_Amber: 'Amber', acc_Red: 'Red', acc_Charcoal: 'Charcoal',
+  overpay_line: 'Overpayment on {number}',
   date_fmt: '{d} {m} {y}',
 };
 EN_MONTHS.forEach((m, i) => { en[`month_${i + 1}`] = m; });
@@ -307,6 +308,7 @@ const es = {
   rem_english: 'Los recordatorios se envían en inglés salvo que cambies el texto aquí.',
   pv_close: 'Cerrar', pv_out: 'Alejar', pv_in: 'Acercar', pv_fit_title: 'Ajustar a la ventana', pv_fit: 'Ajustar', pv_fill: 'Llenar', pv_full: 'Pantalla completa', pv_frame: 'Vista previa de la factura', sample_work: 'Trabajo de desarrollo',
   acc_Blue: 'Azul', acc_Violet: 'Violeta', acc_Green: 'Verde', acc_Amber: 'Ámbar', acc_Red: 'Rojo', acc_Charcoal: 'Carbón',
+  overpay_line: 'Pago en exceso de {number}',
   date_fmt: '{d} de {m} de {y}',
   ...months(['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']),
 };
@@ -456,6 +458,7 @@ const fr = {
   rem_english: 'Les relances sont rédigées en anglais sauf si vous modifiez le texte ici.',
   pv_close: 'Fermer', pv_out: 'Zoom arrière', pv_in: 'Zoom avant', pv_fit_title: 'Ajuster à la fenêtre', pv_fit: 'Ajuster', pv_fill: 'Remplir', pv_full: 'Plein écran', pv_frame: 'Aperçu de la facture', sample_work: 'Travaux de développement',
   acc_Blue: 'Bleu', acc_Violet: 'Violet', acc_Green: 'Vert', acc_Amber: 'Ambre', acc_Red: 'Rouge', acc_Charcoal: 'Anthracite',
+  overpay_line: 'Trop-perçu sur {number}',
   date_fmt: '{d} {m} {y}',
   ...months(['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']),
 };
@@ -604,6 +607,7 @@ const de = {
   rem_english: 'Erinnerungen sind auf Englisch, solange Sie den Text hier nicht ändern.',
   pv_close: 'Schließen', pv_out: 'Verkleinern', pv_in: 'Vergrößern', pv_fit_title: 'An Fenster anpassen', pv_fit: 'Anpassen', pv_fill: 'Füllen', pv_full: 'Vollbild', pv_frame: 'Rechnungsvorschau', sample_work: 'Entwicklungsarbeit',
   acc_Blue: 'Blau', acc_Violet: 'Violett', acc_Green: 'Grün', acc_Amber: 'Bernstein', acc_Red: 'Rot', acc_Charcoal: 'Anthrazit',
+  overpay_line: 'Überzahlung zu {number}',
   date_fmt: '{d}. {m} {y}',
   ...months(['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']),
 };
