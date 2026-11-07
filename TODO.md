@@ -55,13 +55,14 @@ Headless mode so an AI agent or script can run the app: `Invoice --cli <command>
 
 ## Future features (gaps vs Manta, github.com/hql287/Manta, checked 2026-11-06)
 
-Built on branches in `.claude/worktrees/future-features`, not merged. They sit on `main` with accounting merged (re-merged 2026-11-06) and stack, so merging `feat/cli-compat` brings in all of them:
+Built on branches in `.claude/worktrees/future-features`, not merged. Re-merged on `main` after v1.1.0 (with the CLI) on 2026-11-07 and reviewed; they stack, so merging `feat/cross-platform` brings in all of them:
 
-- `feat/form-polish`: logo upload, drag to reorder lines, hide client address or project from the form.
+- `feat/form-polish`: logo upload, drag to reorder lines, hide client address or project from the form. The CLI honours the logo and the hidden project (`src/logo.js`, `src/ops.js`).
 - `feat/templates`: bold and compact styles, text size, closing line.
 - `feat/translations` (form-polish + templates): Spanish, French, German for the interface and the invoice. Translated: sidebar, new document form, a document's page with payments and sheets, Settings. Emails stay English.
-- `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems).
-- `feat/cli-compat` (cross-platform + `cli-mode`): the CLI and MCP server with the logo, language, style, text size, closing line and hidden project honoured (`src/logo.js`, `src/ops.js`). Merge this one if `cli-mode` is going in too; otherwise merge `feat/cross-platform`.
+- `feat/cross-platform` (translations + this): Windows and Linux window, `npm run build:win` and `build:linux` (built, never run on those systems). The CLI shell script is Mac and Linux only.
+- Unchecked: the logo dialog, dragging lines and the language switch in the running app (screenshots only).
+- `wip/early-accounting-draft`: an old uncommitted accounting draft from the main checkout, kept as a backup; superseded, can be deleted.
 
 Still to build (now unblocked, accounting is in `main`):
 
