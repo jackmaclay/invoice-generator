@@ -253,8 +253,11 @@ function requestPreview(build, delay) {
 // Lines reorder by dragging the grip, or with Option + up/down while the grip is focused.
 function wireGrip(row) {
   const grip = row.querySelector('.grip');
-  grip.addEventListener('mousedown', () => { row.draggable = true; });
-  grip.addEventListener('mouseup', () => { row.draggable = false; });
+  grip.addEventListener('mousedown', () => {
+    row.draggable = true;
+    // A release anywhere, not only on the grip, stops the row being draggable (or its inputs can't select text).
+    document.addEventListener('mouseup', () => { if (!S.drag) row.draggable = false; }, { once: true });
+  });
   row.addEventListener('dragstart', (e) => { S.drag = row; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'line'); row.classList.add('moving'); });
   row.addEventListener('dragend', () => { row.draggable = false; row.classList.remove('moving'); S.drag = null; refresh(); });
   grip.addEventListener('keydown', (e) => {
@@ -310,7 +313,7 @@ function lineRow(v = {}, after = null) {
 function readForm() {
   return {
     number: $('#f-number').value.trim(), dateISO: $('#f-date').value, billTo: $('#f-bill').value.trim(),
-    address: $('#f-addr').value.trim(), project: $('#f-project').value.trim(),
+    address: hides('address') ? '' : $('#f-addr').value.trim(), project: $('#f-project').value.trim(),
     kind: FORM.kind, creditFor: ($('#f-credit') || { value: '' }).value.trim(),
     lines: [...$('#lines').children].map((r) => {
       const g = (k) => r.querySelector(`[data-k=${k}]`).value.trim();
