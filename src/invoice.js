@@ -91,7 +91,7 @@ function invoiceHTML(data, config = {}) {
   const billTo = [data.bill_to, ...lines(data.bill_to_address)].filter(Boolean);
   const extras = gen.paymentExtras({ number: data.number || '', date: data.date || '', terms: data.terms }, config);
   // paymentExtras speaks English; the label and the "(14 days)" tail are translated here.
-  const dueText = (v) => { const m = /^(.*) \((\d+) days\)$/.exec(v); return m ? `${ld(m[1])} (${t('d_days', { n: m[2] })})` : v; };
+  const dueText = (v) => { const m = /^(.*) \((\d+) days?\)$/.exec(v); return m ? `${ld(m[1])} (${m[2] === '1' ? t('d_day') : t('d_days', { n: m[2] })})` : v; };
   const reference = (data.number ? extras : extras.filter(([l]) => l !== 'Payment reference:'))
     .map(([l, v]) => (l === 'Payment due:' ? [t('d_pay_due'), dueText(v)] : [t('d_pay_ref'), v]));
   const pay = [[t('d_acct_name'), config.ACCOUNT_NAME], [t('d_acct_num'), config.ACCOUNT_NUMBER], [t('d_sort'), config.SORT_CODE], ...reference]

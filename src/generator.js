@@ -68,7 +68,7 @@ function paymentExtras(data, config) {
   if (days && issued) {
     const due = new Date(issued);
     due.setDate(due.getDate() + Number(days));
-    extras.push(['Payment due:', `${longDate(due)} (${days} days)`]);
+    extras.push(['Payment due:', `${longDate(due)} (${days} ${Number(days) === 1 ? 'day' : 'days'})`]);
   }
   return extras;
 }
@@ -190,7 +190,8 @@ function buildReminder(data, balance, config, sender, { level = 1, dueISO: due =
     `This is a final reminder about invoice ${data.number}${forProject(data)}. It${dueText ? ` was due on ${dueText} and` : ''} is now ${daysOverdue || 'several'} days overdue. Please arrange payment this week, or tell me if there is a problem.`,
   ][lvl - 1];
   const custom = String((config && config[`REMINDER_${lvl}`]) || '').trim();
-  const fill = (t) => t.replace(/\{number\}/g, data.number).replace(/\{project\}/g, data.project).replace(/\{due\}/g, dueText).replace(/\{days\}/g, String(daysOverdue || 'several'));
+  // With no project, " for {project}" goes as a whole so the sentence still reads.
+  const fill = (t) => t.replace(/\{number\}/g, data.number).replace(/ for \{project\}/g, () => forProject(data)).replace(/\{project\}/g, () => data.project || '').replace(/\{due\}/g, dueText).replace(/\{days\}/g, String(daysOverdue || 'several'));
   const rows = [['Invoice', data.number], ...projectRow(data), ['Amount outstanding', money(balance)]];
   if (dueText) rows.push(['Was due', dueText]);
   rows.push(['Payment reference', data.number]);

@@ -56,8 +56,13 @@ const applyAppearance = (values) => {
 
 const logo = require('./src/logo');
 const userDir = () => app.getPath('userData');
-const logoData = (values) => logo.dataUri(values, userDir());
-const withLogo = (values) => logo.withLogo(values, userDir());
+// The data URI is kept until the logo changes, so config:get and the preview don't re-read the file each time.
+let logoCache = null;
+const logoData = (values) => {
+  if (!logoCache || logoCache.name !== values.LOGO) logoCache = { name: values.LOGO, uri: logo.dataUri(values, userDir()) };
+  return logoCache.uri;
+};
+const withLogo = (values) => ({ ...values, LOGO_DATA: logoData(values) });
 
 // Hotfix: index.html, app.css and renderer.js in <userData>/ui replace the bundled copies, so UI changes
 // ship with `npm run hotfix` and a relaunch. Full builds delete that folder. preload.js is never overridden.
@@ -171,12 +176,14 @@ function registerHandlers() {
     const picked = await dialog.showOpenDialog(win, { title: 'Choose a logo', properties: ['openFile'], filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'svg'] }] });
     if (picked.canceled || !picked.filePaths.length) return { logo: null };
     const name = logo.copyIn(picked.filePaths[0], userDir());
+    logoCache = null;
     await store.save({ ...store.load(), LOGO: name });
     log.info('logo set');
     return { logo: logoData({ LOGO: name }) };
   }));
   ipcMain.handle('logo:remove', guard('logo:remove', async () => {
     logo.drop(userDir());
+    logoCache = null;
     await store.save({ ...store.load(), LOGO: '' });
     log.info('logo removed');
     return {};
@@ -185,7 +192,8 @@ function registerHandlers() {
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
   ipcMain.handle('config:save', guard('config:save', async (posted) => {
-    const merged = cfg.mergeSaved(store.load(), posted);
+    // The logo only changes through logo:pick and logo:remove, so a save racing them can't undo it.
+    const merged = { ...cfg.mergeSaved(store.load(), posted), LOGO: store.load().LOGO || '' };
     const problem = cfg.validate(merged);
     if (problem) throw new Error(problem);
     await store.save(merged);

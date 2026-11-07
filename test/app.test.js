@@ -466,6 +466,17 @@ test('emails: quote, credit note and the three reminders', () => {
   for (const e of [q, c, r1, r3]) assert.ok(!e.text.includes('—') && !e.html.includes('—'));
 });
 
+test('a reminder with no project still reads, default or custom', () => {
+  const opts = { level: 1, dueISO: '2026-11-19', daysOverdue: 3 };
+  const noProject = { ...data(), project: '' };
+  const r = gen.buildReminder(noProject, 6000, profile(), 'Test Person', opts);
+  assert.match(r.text, /invoice AL-2026-001 was due on/);
+  const custom = { ...profile(), REMINDER_1: 'Invoice {number} for {project} is late ($& {project}).' };
+  const c = gen.buildReminder(noProject, 6000, custom, 'Test Person', opts);
+  assert.match(c.text, /Invoice AL-2026-001 is late \(\$& \)\./);
+  assert.ok(!c.text.includes('undefined'));
+});
+
 test('an overpayment can come back as a credit note draft with no PDF', () => {
   const e = entry({ totalPence: 10000, data: { ...entry().data, bill_to_address: '1 High Street' } });
   const draft = acc.creditDraft(e, 2550, 'CNAL-2026-001', '2026-11-20');

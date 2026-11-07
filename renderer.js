@@ -257,8 +257,11 @@ function requestPreview(build, delay) {
 // Lines reorder by dragging the grip, or with Option + up/down while the grip is focused.
 function wireGrip(row) {
   const grip = row.querySelector('.grip');
-  grip.addEventListener('mousedown', () => { row.draggable = true; });
-  grip.addEventListener('mouseup', () => { row.draggable = false; });
+  grip.addEventListener('mousedown', () => {
+    row.draggable = true;
+    // A release anywhere, not only on the grip, stops the row being draggable (or its inputs can't select text).
+    document.addEventListener('mouseup', () => { if (!S.drag) row.draggable = false; }, { once: true });
+  });
   row.addEventListener('dragstart', (e) => { S.drag = row; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'line'); row.classList.add('moving'); });
   row.addEventListener('dragend', () => { row.draggable = false; row.classList.remove('moving'); S.drag = null; refresh(); });
   grip.addEventListener('keydown', (e) => {
@@ -314,7 +317,7 @@ function lineRow(v = {}, after = null) {
 function readForm() {
   return {
     number: $('#f-number').value.trim(), dateISO: $('#f-date').value, billTo: $('#f-bill').value.trim(),
-    address: $('#f-addr').value.trim(), project: $('#f-project').value.trim(),
+    address: hides('address') ? '' : $('#f-addr').value.trim(), project: $('#f-project').value.trim(),
     kind: FORM.kind, creditFor: ($('#f-credit') || { value: '' }).value.trim(),
     lines: [...$('#lines').children].map((r) => {
       const g = (k) => r.querySelector(`[data-k=${k}]`).value.trim();
@@ -531,7 +534,7 @@ function viewDetail(entry) {
   const showPay = kind === 'invoice' && stored && !entry.voided && (payRows || payForm);
   const hasFile = !!entry.pdf;
   $('#view').innerHTML = `<div class="cols"><div>
-    <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${esc(kindWord(kind).toUpperCase())}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) ? `<span class="tag ${tag[1]}">${esc(t(tag[0]))}</span>` : ''}</h1>
+    <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${esc(kindWord(kind).toUpperCase())}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) && !(kind === 'credit' && status === 'credit') ? `<span class="tag ${tag[1]}">${esc(t(tag[0]))}</span>` : ''}</h1>
     <div class="g">${rows}</div>
     ${stored && segs.length && !entry.voided ? `<p class="cap">${t('status')}</p><div class="seg" id="seg">${segment}</div>` : ''}
     ${showPay ? `<p class="cap">${t('payments')}</p><div class="g">${payRows}${payForm}</div>${canPay ? '<p class="note err perr" id="p-err" hidden></p>' : ''}` : ''}
