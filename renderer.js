@@ -555,7 +555,7 @@ function viewDetail(entry) {
     kind === 'invoice' && entry.credited > 0 ? info(t('credited'), esc(entry.creditedText)) : '',
     kind === 'invoice' && status !== 'paid' && status !== 'draft' && !entry.voided ? info(t('balance_due'), `<b>${esc(entry.balanceText)}</b>`) : '',
     entry.sentAt ? info(t('sent'), esc(shownLong(longFromISO(entry.sentAt)))) : '',
-    kind === 'invoice' && entry.dueISO ? info(t('due'), `${esc(shownLong(longFromISO(entry.dueISO)))}${late ? ` · ${t(entry.overdueDays === 1 ? 'overdue_one' : 'overdue_other', { n: entry.overdueDays })}` : ''}`, late ? 'od' : '') : '',
+    kind === 'invoice' && entry.dueISO ? info(t('due'), esc(shownLong(longFromISO(entry.dueISO))), late ? 'od' : '') : '',
     kind === 'quote' && entry.date ? info(t('valid_until'), esc(shownLong(longFromISO(addDays(isoFromLong(entry.date), 30))))) : '',
     entry.paidAt && status === 'paid' ? info(t('paid_on'), esc(shownLong(longFromISO(entry.paidAt)))) : '',
     kind === 'credit' && d.credit_for ? info(t('credit_for'), esc(d.credit_for)) : '',
@@ -946,7 +946,8 @@ function viewReminder(n) {
 function viewSettings() {
   $('#title').textContent = t('settings');
   const by = Object.fromEntries((S.fields || []).map((f) => [f.key, f]));
-  const row = (k) => `<div class="fr"><label>${esc(t(`f_${k}`))}</label><input data-key="${k}" autocomplete="off" placeholder="${esc(hint(k))}"></div>`;
+  // The address prints as lines on the invoice, so it gets a box that keeps them.
+  const row = (k) => `<div class="fr"><label>${esc(t(`f_${k}`))}</label>${k === 'ADDRESS' ? `<textarea data-key="${k}" placeholder="${esc(hint(k))}"></textarea>` : `<input data-key="${k}" autocomplete="off" placeholder="${esc(hint(k))}">`}</div>`;
   $('#view').innerHTML = `<div class="cols"><div>
     ${GROUPS.map(([title, keys]) => `<p class="cap">${t(title)}</p><div class="g">${keys.map(row).join('')}</div>`).join('')}
     <p class="cap">${t('g_form')}</p><div class="g">

@@ -531,3 +531,13 @@ test('support link opens the revolut.me page', () => {
   const { SUPPORT_URL } = require('../src/support');
   assert.equal(SUPPORT_URL, 'https://revolut.me/jackmaclay');
 });
+
+test('languages: every key the window asks for exists in English', () => {
+  const { DICTS } = require('../src/i18n');
+  const src = ['renderer.js', 'index.html'].map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+  // Any key-shaped string counts, so keys kept in tables like STATUS_TAG are covered too. A string that only
+  // starts a key ('rem_' + n, `${key}_one`) is built at run time and is fine.
+  const keys = new Set([...src.matchAll(/'([a-z]+_[a-z0-9_]*)'/g), ...src.matchAll(/data-t="([a-z0-9_]+)"/g)].map((m) => m[1]));
+  const known = Object.keys(DICTS.en);
+  assert.deepEqual([...keys].filter((k) => !(k in DICTS.en) && !known.some((x) => x.startsWith(k))), []);
+});
