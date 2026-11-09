@@ -35,7 +35,7 @@ Done by Jack on 2026-11-06 in the dev app: part-paid invoice, quote conversion, 
 
 The Draft, Sent, Paid switch and the Payments list are two ways to say the same thing and feel janky together. Jack: "I don't hate it but there must be a better way." Ideas to weigh: drop the Paid button and make payments the only way to get to paid; make Sent a button that stamps the date rather than a switch; show one status line derived from sent date, payments and due date; "Mark paid" as a one-click shortcut that records a payment for the balance.
 
-Options mocked up in `mockups/status-flow.html` (2026-11-09): A payments decide paid, B one derived status line plus one action (recommended), C keep the switch and link it. Custom statuses depend on the pick: with B they become labels beside the derived state. Waiting on Jack to choose.
+Options mocked up in `mockups/status-flow.html` (2026-11-09): A payments decide paid, B one derived status line plus one action (recommended), C keep the switch and link it. Custom statuses depend on the pick: with B they become labels beside the derived state. Jack chose B on 2026-11-09. Built on branch `status-flow` (off `accounting-ui`, not merged, not pushed): status row, Mark sent, Paid in full, Undo last payment; Unmark sent only while no payment exists; custom statuses stay a later feature as labels beside the derived status. 33 tests pass; screenshots checked. To do: Jack checks it in the dev app, then merge into `main` and release 1.1.1 or 1.2.0.
 
 ## Accounting features (built on `accounting-ui`, not merged)
 
