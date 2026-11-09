@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   pickLogo: call('logo:pick'),
   removeLogo: call('logo:remove'),
   openLogs: call('app:logs'),
+  openSupport: call('app:support'),
   restart: call('app:restart'),
   onDataChanged: (callback) => ipcRenderer.on('data:changed', () => callback()),
   onUpdateReady: (callback) => ipcRenderer.on('update:ready', () => callback()),

@@ -339,7 +339,7 @@ test('credit notes reduce the balance of the invoice they name, and void documen
   assert.equal(effectiveStatus(credit), 'credit');
   assert.equal(effectiveStatus(entry({ kind: 'quote', status: 'sent', dueISO: '2020-01-01' }), '2026-11-05'), 'sent');
   assert.equal(effectiveStatus(entry({ kind: 'quote', convertedTo: 'X' })), 'converted');
-  assert.equal(effectiveStatus(entry({ totalPence: 2500 }), '2026-11-05', 2500), 'paid');
+  assert.equal(effectiveStatus(entry({ totalPence: 2500 }), '2026-11-05', 2500), 'credited');
 });
 
 test('csv: quotes, newlines and formula-looking text are made safe, numbers keep 2 decimals', () => {
@@ -491,15 +491,43 @@ test('an overpayment can come back as a credit note draft with no PDF', () => {
   assert.equal(draft.total, '-£25.50');
   assert.equal(draft.data.credit_for, 'AL-2026-001');
   assert.equal(draft.data.date, '20 November 2026');
-  assert.equal(acc.creditsByNumber([e, draft]).get('AL-2026-001'), 2550);
+  assert.equal(draft.refund, true);
+  // A refund note hands money back: it is not credit against the bill.
+  assert.equal(acc.creditsByNumber([e, draft]).get('AL-2026-001'), undefined);
+  assert.equal(acc.refundsByNumber([e, draft]).get('AL-2026-001'), 2550);
   const paid = { ...e, status: 'sent', payments: [{ id: 'p', date: '2026-11-20', amount: 12550, method: 'Cash' }] };
   assert.equal(acc.balancePence(paid), 0);
   assert.equal(acc.settle(paid, 0, '2026-11-20').status, 'paid');
 });
 
-test('receipt sums: credit shows only where it went towards the bill', () => {
-  const sums = (paid, credited) => gen.receiptSums({ invoice_total: 40000, credited, received: [{ date: '2026-11-01', amount: paid, method: 'Cash' }] });
-  assert.deepEqual([sums(36000, 4000).credited, sums(36000, 4000).balance], [4000, 0]);
-  assert.deepEqual([sums(40000, 8000).credited, sums(40000, 8000).balance], [0, 0]);
-  assert.deepEqual([sums(10000, 0).credited, sums(10000, 0).balance], [0, 30000]);
+test('receipt sums: credit comes off the bill, refunds are listed apart from it', () => {
+  const sums = (paid, credited, refunded = 0) => gen.receiptSums({ invoice_total: 40000, credited, refunded, received: [{ date: '2026-11-01', amount: paid, method: 'Cash' }] });
+  assert.deepEqual(sums(36000, 4000), { ...sums(36000, 4000), credited: 4000, balance: 0, overpaid: 0 });
+  assert.deepEqual(sums(40000, 4000, 4000), { ...sums(40000, 4000, 4000), refunded: 4000, balance: 0, overpaid: 0 });
+  assert.deepEqual(sums(41000, 4000, 4000), { ...sums(41000, 4000, 4000), balance: 0, overpaid: 1000 });
+  assert.deepEqual(sums(10000, 0), { ...sums(10000, 0), balance: 30000, overpaid: 0 });
+});
+
+test('overpaid: the surplus counts once, with or without its refund note', () => {
+  const e = entry({ totalPence: 48000, payments: [{ id: 'p', date: '2026-11-09', amount: 50000, method: 'Cash' }] });
+  assert.equal(acc.surplusPence(e, 0, 0), 2000);
+  assert.equal(acc.surplusPence(e, 0, 2000), 0);
+  assert.equal(acc.balancePence(e, 0), 0);
+  const draft = acc.creditDraft(e, 2000, 'CNAL-2026-002', '2026-11-09');
+  const refunds = acc.refundsByNumber([e, draft]).get(e.number) || 0;
+  assert.equal(acc.surplusPence(e, acc.creditsByNumber([e, draft]).get(e.number) || 0, refunds), 0);
+  assert.equal(effectiveStatus({ ...e, ...acc.settle(e, 0, '2026-11-09') }, '2026-11-09', 0), 'paid');
+  assert.equal(acc.surplusPence({ ...e, voided: true }, 0, 0), 0);
+});
+
+test('credited: a credit note that covers the whole invoice reads Credited, not Paid', () => {
+  const e = entry({ totalPence: 10000, payments: [] });
+  assert.equal(effectiveStatus(e, '2026-11-09', 10000), 'credited');
+  assert.equal(effectiveStatus({ ...e, payments: [{ id: 'p', date: '2026-11-09', amount: 4000, method: 'Cash' }] }, '2026-11-09', 6000), 'paid');
+  assert.equal(effectiveStatus(e, '2026-11-09', 4000), 'sent');
+});
+
+test('support link opens the revolut.me page', () => {
+  const { SUPPORT_URL } = require('../src/support');
+  assert.equal(SUPPORT_URL, 'https://revolut.me/jackmaclay');
 });

@@ -29,9 +29,25 @@ const shownLong = (text) => {
 };
 const kindWord = (k) => t(`k_${k}`);
 const statusLabel = (s) => (['draft', 'sent', 'paid'].includes(s) ? t(`st_${s}`) : STATUS_TAG[s] ? t(STATUS_TAG[s][0]) : s);
-const STATUS_TAG = { part: ['tag_part', 'blue'], void: ['tag_void', ''], credit: ['tag_credit', ''], receipt: ['tag_receipt', ''], converted: ['tag_converted', ''], overdue: ['tag_overdue', 'red'], paid: ['tag_paid', 'green'], sent: ['tag_sent', 'orange'] };
+const STATUS_TAG = { part: ['tag_part', 'blue'], void: ['tag_void', ''], credit: ['tag_credit', ''], credited: ['tag_credited', ''], receipt: ['tag_receipt', ''], converted: ['tag_converted', ''], overdue: ['tag_overdue', 'red'], paid: ['tag_paid', 'green'], sent: ['tag_sent', 'orange'] };
 // Payment methods are stored in English; only the label is translated.
 const METHODS = [['Bank transfer', 'm_bank'], ['Cash', 'm_cash'], ['Card', 'm_card'], ['Cheque', 'm_cheque'], ['Other', 'm_other']];
+// Hover text for a status dot: what it means for this document, with the figures.
+function statusTip(e) {
+  const s = e.effective || e.status || 'draft';
+  const by = e.dueISO ? t('tip_by', { date: shownLong(longFromISO(e.dueISO)) }) : '';
+  const days = t(e.overdueDays === 1 ? 'days_one' : 'days_n', { n: e.overdueDays });
+  if (s === 'overdue') return t('tip_overdue', { days, balance: e.balanceText });
+  if (s === 'part') return t('tip_part', { paid: e.paidText, balance: e.balanceText, by });
+  if (s === 'sent') return e.kind === 'quote' ? t('tip_quote_sent') : t('tip_sent', { balance: e.balanceText, by });
+  if (s === 'paid') return e.overpaid > 0 ? t('tip_overpaid', { amount: e.overpaidText }) : t('tip_paid');
+  if (s === 'credited') return t('tip_credited');
+  if (s === 'void') return t('tip_void');
+  if (s === 'credit') return t('tip_credit');
+  if (s === 'receipt') return t('tip_receipt', { number: (e.data && e.data.receipt_for) || '' });
+  if (s === 'converted') return e.convertedTo ? t('tip_converted_to', { number: e.convertedTo }) : t('tip_converted');
+  return t('tip_draft');
+}
 // A sheet in the macOS style: grey Cancel, red or blue action, optional tickbox. Enter picks the safe button for a destructive action.
 function confirmDialog({ title, text = '', confirm = t('ok'), danger = false, checkbox = '' }) {
   return new Promise((resolve) => {
@@ -84,6 +100,8 @@ function applyStatic() {
   document.documentElement.lang = S.lang || 'en';
   document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
   $('#toast-x').setAttribute('aria-label', t('dismiss'));
+  $('#toast-x').title = t('dismiss');
+  $('#nav-settings').title = t('settings');
 }
 
 function renderSide() {
@@ -91,7 +109,9 @@ function renderSide() {
   for (const v of ['new', 'overview', 'overdue', 'expenses', 'clients', 'recurring', 'settings']) $(`#nav-${v}`).classList.toggle('on', S.view === v);
   const late = S.history.filter((e) => e.effective === 'overdue').length;
   const review = S.history.filter((e) => e.recurringId && !e.pdf && !e.voided).length;
-  for (const [id, n] of [['#b-overdue', late], ['#b-recurring', review]]) { $(id).hidden = !n; $(id).textContent = n; }
+  for (const [id, n, key] of [['#b-overdue', late, 'badge_overdue'], ['#b-recurring', review, 'badge_review']]) {
+    $(id).hidden = !n; $(id).textContent = n; $(id).title = t(n === 1 ? `${key}_one` : `${key}_n`, { n });
+  }
   const who = (S.values.NAME || '').trim();
   $('#who').textContent = who || t('settings');
   $('#av').textContent = (who[0] || 'S').toUpperCase();
@@ -107,7 +127,7 @@ function renderSide() {
   }
   box.innerHTML = [...groups].map(([name, items]) => `<div class="group-h">${esc(name)}</div>` + items.map((e) =>
     `<button class="row${S.view === 'detail' && S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}"><span class="rn${e.voided ? ' void' : ''}">${esc(e.number)}</span>`
-    + `<span class="rp${e.voided ? ' void' : ''}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}" title="${esc(statusLabel(e.effective))}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
+    + `<span class="rp${e.voided ? ' void' : ''}" title="${esc(statusTip(e))}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
   box.querySelectorAll('.row').forEach((b) => { b.onclick = () => go('detail', b.dataset.id); });
 }
 
@@ -171,7 +191,10 @@ function fitPreview() {
   const iframe = frame.querySelector('iframe');
   if (iframe) { iframe.style.transform = `scale(${s})`; iframe.style.height = `${pageH}px`; }
   const label = box.querySelector('.pvzoom');
-  if (label) label.textContent = PV.zoom === 1 ? (PV.fill ? t('pv_fill') : t('pv_fit')) : `${Math.round(PV.zoom * 100)}%`;
+  if (label) {
+    label.textContent = PV.zoom === 1 ? (PV.fill ? t('pv_fill') : t('pv_fit')) : `${Math.round(PV.zoom * 100)}%`;
+    label.title = PV.zoom !== 1 ? t('pv_back') : PV.fill ? t('pv_filling') : t('pv_fitting');
+  }
 }
 window.addEventListener('resize', fitPreview);
 
@@ -298,7 +321,7 @@ function lineRow(v = {}, after = null) {
   row.innerHTML = `<button class="ico grip" title="${esc(t('reorder', { key: OS === 'mac' ? 'Option' : 'Alt' }))}" aria-label="${esc(t('reorder_label'))}">⠿</button>
     <input data-k="description" placeholder="${esc(t('description'))}"><input type="date" data-k="date">
     <input data-k="hours" inputmode="decimal" placeholder="${esc(t('hrs'))}"><input data-k="rate" inputmode="decimal" placeholder="${esc(t('rate'))}">
-    <button class="ico dup" title="${esc(t('dup_line'))}">⧉</button><button class="ico del" title="${esc(t('remove'))}">×</button>`;
+    <button class="ico dup" title="${esc(t('dup_line'))}">⧉</button><button class="ico del" title="${esc(t('remove_line'))}">×</button>`;
   const set = (k, val) => { row.querySelector(`[data-k=${k}]`).value = val; };
   set('date', v.date || today()); set('description', v.description || ''); set('hours', v.hours || ''); set('rate', v.rate ?? defaultRate());
   const dup = row.querySelector('.dup');
@@ -502,8 +525,16 @@ function viewDetail(entry) {
   const client = clientFor(entry.billTo);
   const tag = STATUS_TAG[status];
   $('#title').textContent = entry.number;
-  const segs = kind === 'invoice' ? ['draft', 'sent', 'paid'] : kind === 'quote' ? ['draft', 'sent'] : [];
-  const segment = segs.map((x) => `<button data-s="${x}" class="${(entry.status || 'draft') === x ? 'on' : ''}">${t(`st_${x}`)}</button>`).join('');
+  const hasPays = (entry.payments || []).length > 0;
+  const statusText = status === 'draft' ? t('tip_draft') : status === 'overdue' ? t('st_overdue_days', { days: t(entry.overdueDays === 1 ? 'days_one' : 'days_n', { n: entry.overdueDays }) })
+    : status === 'paid' && entry.overpaid > 0 ? t('st_overpaid', { amount: entry.overpaidText }) : tag ? t(tag[0]) : status === 'paid' ? t('st_paid') : t('st_sent');
+  let actions = '';
+  if (stored && !entry.voided && kind === 'quote' && !entry.convertedTo) actions = entry.status === 'sent' ? `<button class="btn wide" id="unsent">${t('unmark_sent')}</button>` : `<button class="btn primary wide" id="mark">${t('doc_mark_sent')}</button>`;
+  if (stored && !entry.voided && kind === 'invoice') {
+    if (status === 'draft') actions = `<button class="btn primary wide" id="mark">${t('doc_mark_sent')}</button>`;
+    else if (status === 'paid') actions = hasPays ? `<button class="btn wide" id="undo">${t('undo_payment')}</button>` : '';
+    else if (!['void', 'credit', 'credited', 'converted'].includes(status)) actions = `<button class="btn green${hasPays ? ' wide' : ''}" id="paidfull">${t('paid_in_full')}</button>${hasPays ? '' : `<button class="btn" id="unsent">${t('unmark_sent')}</button>`}`;
+  }
   const part = kind === 'invoice' && entry.paid > 0 && status !== 'paid';
   const late = status === 'overdue';
   // An invoice links to its receipt; a receipt goes stale when the invoice's payments change after it was made.
@@ -514,18 +545,19 @@ function viewDetail(entry) {
   const receiptBtn = !canReceipt ? '' : !receiptOf ? 'make_receipt' : stale(receiptOf, entry) ? 'update_receipt' : 'open_receipt';
   const info = (k, v, cls = '') => `<div class="info"><span>${k}</span><span class="${cls}">${v}</span></div>`;
   const rows = [
+    kind === 'invoice' || kind === 'quote' ? info(t('status'), `<b>${esc(statusText)}</b>`) : '',
     info(t('client'), esc(entry.billTo)),
     client && client.email ? info(t('email'), esc(client.email)) : '',
     entry.project ? info(t('project'), esc(entry.project)) : '',
     info(t('date'), esc(shownLong(entry.date))),
-    info(kind === 'credit' ? t('credit') : kind === 'receipt' ? t('amount_paid') : t('total'), `<span class="stat">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
+    info(kind === 'credit' ? t('credit') : kind === 'receipt' ? t('amount_paid') : t('total'), `<span class="stat" title="${esc(statusTip(entry))}">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
     part ? info(t('paid_so_far'), esc(entry.paidText)) : '',
     kind === 'invoice' && entry.credited > 0 ? info(t('credited'), esc(entry.creditedText)) : '',
     kind === 'invoice' && status !== 'paid' && status !== 'draft' && !entry.voided ? info(t('balance_due'), `<b>${esc(entry.balanceText)}</b>`) : '',
     entry.sentAt ? info(t('sent'), esc(shownLong(longFromISO(entry.sentAt)))) : '',
     kind === 'invoice' && entry.dueISO ? info(t('due'), `${esc(shownLong(longFromISO(entry.dueISO)))}${late ? ` · ${t(entry.overdueDays === 1 ? 'overdue_one' : 'overdue_other', { n: entry.overdueDays })}` : ''}`, late ? 'od' : '') : '',
     kind === 'quote' && entry.date ? info(t('valid_until'), esc(shownLong(longFromISO(addDays(isoFromLong(entry.date), 30))))) : '',
-    entry.paidAt && status === 'paid' ? info(t('paid'), esc(shownLong(longFromISO(entry.paidAt)))) : '',
+    entry.paidAt && status === 'paid' ? info(t('paid_on'), esc(shownLong(longFromISO(entry.paidAt)))) : '',
     kind === 'credit' && d.credit_for ? info(t('credit_for'), esc(d.credit_for)) : '',
     kind === 'receipt' && d.receipt_for ? info(t('receipt_for'), esc(d.receipt_for)) : '',
     receiptOf ? info(t('k_receipt'), esc(receiptOf.number)) : '',
@@ -534,7 +566,7 @@ function viewDetail(entry) {
   ].join('');
   const canPay = kind === 'invoice' && stored && !entry.voided && entry.balance > 0;
   const payRows = (entry.payments || []).map((p) => `<div class="info"><span>${p.date ? esc(dmyFromISO(p.date)) : ''}${p.method ? ` · ${esc(((METHODS.find(([v]) => v === p.method) || [])[1] && t(METHODS.find(([v]) => v === p.method)[1])) || p.method)}` : ''}</span>`
-    + `<span>${esc(p.text)}${p.id !== 'legacy' && stored ? ` <button class="xbtn" data-pay="${esc(p.id)}" title="${esc(t('remove_payment'))}">×</button>` : ''}</span></div>`).join('');
+    + `<span>${esc(p.text)}${p.id !== 'legacy' && stored ? ` <button class="xbtn" data-pay="${esc(p.id)}" title="${esc(t('remove_payment_amt', { amount: p.text }))}">×</button>` : ''}</span></div>`).join('');
   const payForm = canPay ? `<div class="fr"><label>${t('amount')}</label><input id="p-amt" inputmode="decimal" value="${(entry.balance / 100).toFixed(2)}"></div>
       <div class="fr"><label>${t('date')}</label><input id="p-date" type="date" value="${today()}"></div>
       <div class="fr"><label>${t('method')}</label><select id="p-method">${METHODS.map(([v, k]) => `<option value="${v}">${t(k)}</option>`).join('')}</select></div>
@@ -544,7 +576,7 @@ function viewDetail(entry) {
   $('#view').innerHTML = `<div class="cols"><div>
     <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${esc(kindWord(kind).toUpperCase())}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) && kind !== status ? `<span class="tag ${tag[1]}">${esc(t(tag[0]))}</span>` : ''}</h1>
     <div class="g">${rows}</div>
-    ${stored && segs.length && !entry.voided ? `<p class="cap">${t('status')}</p><div class="seg" id="seg">${segment}</div>` : ''}
+    ${actions ? `<div class="bar acts">${actions}</div>` : ''}
     ${showPay ? `<p class="cap">${t('payments')}</p><div class="g">${payRows}${payForm}</div>${canPay ? '<p class="note err perr" id="p-err" hidden></p>' : ''}` : ''}
     <div class="bar acts"><button class="btn primary wide" id="copy">${t('copy_email')}</button></div><div class="bar tight acts">${hasFile ? `<button class="btn" id="pdf">${t('open_pdf')}</button><button class="btn" id="rev">${t(OS === 'mac' ? 'show_finder' : 'show_folder')}</button>` : ''}${kind === 'receipt' ? '' : `<button class="btn" id="edit">${t('edit')}</button><button class="btn" id="dup">${t('dup_new')}</button>`}</div>
     ${stored && !entry.voided ? `<div class="bar tight acts">${receiptBtn ? `<button class="btn" id="receipt">${t(receiptBtn)}</button>` : ''}${kind === 'invoice' ? `<button class="btn" id="credit">${t('issue_credit')}</button><button class="btn" id="repeat">${t('repeat')}</button>` : ''}${kind === 'quote' && !entry.convertedTo ? `<button class="btn" id="convert">${t('convert')}</button>` : ''}</div>` : ''}
@@ -579,8 +611,18 @@ function viewDetail(entry) {
     kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: d.number, dateISO: isoFromLong(d.date), creditFor: d.credit_for || '',
     lines: linesBack(d, kind === 'credit'),
   }, stored ? entry.id : null);
-  const seg = $('#seg');
-  if (seg) seg.querySelectorAll('button').forEach((b) => { b.onclick = async () => { await api.updateEntry(entry.id, { status: b.dataset.s }); await refreshHere(); }; });
+  const setStatus = (id, status) => { const b = $(id); if (b) b.onclick = async () => { await api.updateEntry(entry.id, { status }); await refreshHere(); }; };
+  setStatus('#mark', 'sent');
+  setStatus('#unsent', 'draft');
+  setStatus('#paidfull', 'paid');
+  if ($('#undo')) {
+    $('#undo').onclick = async () => {
+      const last = (entry.payments || [])[entry.payments.length - 1];
+      if (last && last.id !== 'legacy') await api.removePayment(entry.id, last.id);
+      else await api.updateEntry(entry.id, { status: 'sent' });
+      await refreshHere();
+    };
+  }
   if ($('#p-go')) {
     const payError = (text) => { $('#p-err').textContent = text; $('#p-err').hidden = false; shake($('#p-go')); shake($('#p-err')); };
     $('#p-go').onclick = async () => {
@@ -745,7 +787,7 @@ async function viewExpenses() {
     <p class="cap">${r.items.length === 1 ? t('expenses_one') : t('expenses_n', { n: r.items.length })}</p>
     ${r.items.length ? `<table class="tbl"><thead><tr><th>${t('date')}</th><th>${t('category')}</th><th>${t('description')}</th><th>${t('amount')}</th><th>${t('vat')}</th><th></th></tr></thead><tbody>${r.items.map((x) =>
     `<tr><td>${esc(dmyFromISO(x.date))}</td><td>${esc(catLabel(r.categories, x.category))}</td><td>${esc(x.description)}</td><td>${pm(x.amount)}</td><td>${pm(x.vat)}</td>
-      <td>${x.hasReceipt ? `<button class="linkbtn" data-r="${esc(x.id)}">${t('receipt')}</button> ` : ''}<button class="xbtn" data-x="${esc(x.id)}" title="${esc(t('remove'))}">×</button></td></tr>`).join('')}</tbody>
+      <td>${x.hasReceipt ? `<button class="linkbtn" data-r="${esc(x.id)}">${t('receipt')}</button> ` : ''}<button class="xbtn" data-x="${esc(x.id)}" title="${esc(t('remove_expense'))}">×</button></td></tr>`).join('')}</tbody>
       <tfoot><tr><td colspan="3">${t('total')}</td><td>${pm(total)}</td><td></td><td></td></tr></tfoot></table>` : `<div class="g"><div class="info"><span>${t('no_expenses')}</span><span></span></div></div>`}</div>`;
   let withReceipt = false;
   const msg = $('#msg');
@@ -926,6 +968,7 @@ function viewSettings() {
       <div class="fr"><label>${t('currency')}</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>${t('keep_history')}</label><button class="sw" id="keep" role="switch"></button></div>
       <div class="fr"><label>${t('log_files')}</label><button class="link end" id="logs">${t('open_folder')}</button></div>
+      <div class="fr"><label>${t('support')}</label><button class="link end" id="support">${t('support_btn')}</button></div>
       <div class="fr"><label>${t('version')}</label><span class="end dim">${esc(S.version || '')}</span></div>
       <div class="fr"><label>${t('history')}</label><button class="link end" id="clear">${t('clear_history')}</button></div></div>
     <div class="bar"><span class="note" id="msg"></span></div>
@@ -954,6 +997,7 @@ function viewSettings() {
   $('#currency').value = S.values.CURRENCY || 'GBP';
   $('#currency').onchange = () => { settingsPreview(); };
   $('#logs').onclick = () => api.openLogs();
+  $('#support').onclick = () => api.openSupport();
   document.querySelectorAll('[data-rem]').forEach((b) => { b.onclick = () => go('reminder', b.dataset.rem); });
   paint();
   $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); S.queueSave(0); }; });

@@ -18,7 +18,7 @@ const slim = (e) => ({
   id: e.id, number: e.number, kind: e.kind, client: e.billTo, project: e.project, date: e.date, total: e.total, status: e.effective,
   balance: e.balanceText, due: e.dueISO || null, overdueDays: e.overdueDays, voided: !!e.voided, pdf: e.pdf || null, recurringId: e.recurringId || null,
 });
-const entryOut = (e) => ({ ...slim(e), balancePence: e.balance, totalPence: e.totalPence, paid: e.paidText, credited: e.creditedText, payments: e.payments, reminders: e.reminders || [], data: e.data });
+const entryOut = (e) => ({ ...slim(e), balancePence: e.balance, totalPence: e.totalPence, paid: e.paidText, credited: e.creditedText, overpaid: e.overpaidText, payments: e.payments, reminders: e.reminders || [], data: e.data });
 
 const TOOLS = [
   { name: 'doctor', description: 'Check the app can see the profile and data. Reports what is set, never the values.', props: {}, run: (a, { ops }) => ops.doctor() },

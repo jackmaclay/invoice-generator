@@ -82,6 +82,8 @@ function receiptPart(data, t, ld, hours) {
     row(t('d_total_hours'), hours.toFixed(1)), row(t('d_invoice_total'), gen.money(r.total)),
     r.credited ? row(t('d_credited'), `-${gen.money(r.credited)}`) : '',
     row(t('d_receipt_total'), gen.money(r.paid), 'due'),
+    r.refunded ? row(t('d_refunded'), `-${gen.money(r.refunded)}`) : '',
+    r.overpaid ? row(t('d_overpaid'), gen.money(r.overpaid)) : '',
     r.balance ? row(t('d_still_due'), gen.money(r.balance)) : '',
   ].join('');
   const when = (iso) => (iso ? ld(gen.longDate(new Date(`${iso}T12:00:00`))) : '');

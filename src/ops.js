@@ -22,7 +22,7 @@ const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`
 const periodOf = (p) => (p === 'current' || !p ? taxYearOf(todayISO()) : String(p));
 const company = (billTo) => String(billTo || '').split(',').pop().trim() || 'Unknown';
 const prefixFor = (kind, base) => ({ quote: 'Q', credit: 'CN', receipt: 'R' }[kind] || '') + base;
-const RECEIPT_FIELDS = ['receipt_for', 'received', 'invoice_total', 'credited'];
+const RECEIPT_FIELDS = ['receipt_for', 'received', 'invoice_total', 'credited', 'refunded'];
 const isoToLong = (iso) => gen.longDate(new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)), 12));
 const isoToSlash = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const toPence = (v) => Math.round(Number(String(v ?? '').trim() || 0) * 100);
@@ -36,14 +36,16 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     gen.setCurrency(config.CURRENCY);
     const today = todayISO();
     const credits = acc.creditsByNumber(all);
+    const refunds = acc.refundsByNumber(all);
     return items.map((e) => {
       const credited = credits.get(e.number) || 0;
       const effective = effectiveStatus(e, today, credited);
       const balance = acc.balancePence(e, credited);
+      const overpaid = acc.surplusPence(e, credited, refunds.get(e.number) || 0);
       const sent = (e.reminders || []).length;
       const remindOn = effective === 'overdue' && sent < gen.REMINDER_DAYS.length ? addDaysISO(e.dueISO, gen.REMINDER_DAYS[sent]) : '';
       return {
-        ...e, kind: acc.kindOf(e), effective, totalPence: acc.totalPence(e), paid: acc.paidPence(e), credited, balance,
+        ...e, kind: acc.kindOf(e), effective, totalPence: acc.totalPence(e), paid: acc.paidPence(e), credited, balance, overpaid, overpaidText: gen.money(overpaid),
         balanceText: gen.money(balance), paidText: gen.money(acc.paidPence(e)), creditedText: gen.money(credited),
         payments: acc.paymentsOf(e).map((p) => ({ ...p, text: gen.money(p.amount) })),
         overdueDays: effective === 'overdue' ? daysBetween(e.dueISO, today) : 0,
@@ -274,6 +276,7 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     const data = {
       kind: 'receipt', receipt_for: inv.number, number, date: isoToLong(today), bill_to: d.bill_to, bill_to_address: d.bill_to_address || '', project: d.project,
       lines: d.lines.map((l) => ({ ...l })), received, invoice_total: acc.totalPence(inv), credited: creditedFor(inv.number),
+      refunded: acc.refundsByNumber(all).get(inv.number) || 0,
     };
     if (old) data.editId = old.id;
     const r = await generate(data);

@@ -63,9 +63,16 @@ app.whenReady().then(async () => {
   log.push('after generate view title: ' + await run(`document.getElementById('title').textContent`));
   await shot('3-detail');
 
-  await run(`document.querySelector('#seg [data-s=sent]').click()`);
+  await shot('3b-detail-draft');
+  await run(`document.getElementById('mark').click()`);
   await sleep(800);
   await shot('4-detail-sent');
+  await run(`document.getElementById('paidfull').click()`);
+  await sleep(800);
+  await shot('4b-detail-paid');
+  await run(`document.getElementById('undo').click()`);
+  await sleep(800);
+  await shot('4c-detail-undone');
 
   await run(`document.getElementById('nav-settings').click()`);
   await shot('5-settings');
@@ -90,6 +97,9 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'light';
   await sleep(600);
   await shot('5b-settings-light');
+  await run(`document.getElementById('support').scrollIntoView({ block: 'center' })`);
+  await sleep(300);
+  await shot('5d-settings-support');
   await run(`document.getElementById('nav-new').click()`);
   await shot('5c-new-light');
   nativeTheme.themeSource = 'dark';
@@ -150,14 +160,26 @@ app.whenReady().then(async () => {
   await run('reload()');
   log.push('overpay ok: ' + over.ok + ' credit drafts: ' + await run(`S.history.filter((e) => e.kind === 'credit' && !e.pdf).map((e) => e.number + ' ' + e.total).join(', ')`)
     + ' status: ' + await run(`S.history.find((e) => e.id === ${JSON.stringify(old.entry.id)}).effective`));
+  await run(`go('detail', ${JSON.stringify(old.entry.id)})`);
+  await sleep(600);
+  await shot('16-overpaid-refunded');
+  await call(`api.addPayment(${JSON.stringify(old.entry.id)}, { amount: '10', date: '2026-11-05', method: 'Cash' }, { allowOver: true })`);
+  await run('reload()');
+  await run(`go('detail', ${JSON.stringify(old.entry.id)})`);
+  await sleep(600);
+  await shot('17-overpaid');
+  log.push('tips: ' + await run(`[...document.querySelectorAll('.row .rp')].map((e) => e.title).join(' | ')`));
+  log.push('badge tips: ' + await run(`[...document.querySelectorAll('.badge')].filter((b) => !b.hidden).map((b) => b.title).join(' | ')`));
+  log.push('drag: ' + await run(`['body', '.side', '.side-top', '.main', '.top', '.scroll', '#modal'].map((q) => q + '=' + (getComputedStyle(document.querySelector(q)).webkitAppRegion || '?')).join(' ')`));
+  log.push('overpaid: ' + await run(`S.history.find((e) => e.id === ${JSON.stringify(old.entry.id)}).overpaidText`));
   // ---- receipt for the now-paid invoice ----
   await run(`reload().then(() => go('detail', ${JSON.stringify(old.entry.id)}))`);
   await sleep(600);
-  await shot('16-paid-make-receipt');
+  await shot('18-paid-make-receipt');
   log.push('receipt button: ' + await run(`document.getElementById('receipt').textContent`));
   await run(`document.getElementById('receipt').click()`);
   await sleep(1500);
-  await shot('17-receipt');
+  await shot('19-receipt');
   log.push('receipt: ' + await run(`(() => { const e = S.history.find((x) => x.kind === 'receipt'); return e.number + ' ' + e.total + ' ' + e.effective; })()`));
   await run(`reload().then(() => go('detail', ${JSON.stringify(old.entry.id)}))`);
   await sleep(400);

@@ -19,7 +19,7 @@ const en = {
   // new invoice form
   client: 'Client', bill_to: 'Bill to', bill_to_ph: 'Jane Smith, Acme Ltd', address: 'Address', optional: 'Optional', project: 'Project',
   project_ph: 'Website redesign', invoice: 'Invoice', number: 'Number', date: 'Date', work: 'Work', description: 'Description', hrs: 'Hrs',
-  rate: 'Rate', dup_line: 'Duplicate, next day', remove: 'Remove', reorder: 'Drag to reorder ({key} + arrow keys)', reorder_label: 'Reorder line',
+  rate: 'Rate', dup_line: 'Duplicate this line for the next day', remove: 'Remove', reorder: 'Drag to reorder ({key} + arrow keys)', reorder_label: 'Reorder line',
   add_line: 'Add line', warn_dates: 'Some work is dated after the invoice date.', save: 'Save', hours_n: '{n} hours', due_on: 'due {date}',
   generating: 'Generating…',
   // a saved invoice
@@ -44,7 +44,7 @@ const en = {
   d_quote: 'QUOTE', d_quote_number: 'Quote number:', d_quote_date: 'Quote date:', d_quote_total: 'Total', d_quote_blank: '[Quote number]',
   d_credit: 'CREDIT NOTE', d_credit_number: 'Credit note number:', d_credit_date: 'Credit note date:', d_credit_total: 'Total credit', d_credit_blank: '[Credit note number]',
   d_receipt: 'RECEIPT', d_receipt_number: 'Receipt number:', d_receipt_date: 'Receipt date:', d_receipt_total: 'Amount paid', d_receipt_blank: '[Receipt number]',
-  d_receipt_for: 'Receipt for invoice:', d_invoice_total: 'Invoice total', d_credited: 'Credited', d_still_due: 'Still to pay', d_payments: 'Payments received',
+  d_receipt_for: 'Receipt for invoice:', d_invoice_total: 'Invoice total', d_credited: 'Credited', d_still_due: 'Still to pay', d_refunded: 'Refunded', d_overpaid: 'Overpaid', d_payments: 'Payments received',
   d_paid_full: 'Paid in full. Thank you.', d_part_paid: '{amount} is still to pay on this invoice.',
   d_vat: 'VAT number:', d_valid: 'Valid until:', d_credit_for: 'Credit for invoice:', d_bill_to: 'Bill to:', d_project: 'Project:', d_work: 'Work performed',
   d_col_date: 'Date', d_col_desc: 'Description', d_col_hours: 'Hours', d_col_rate: 'Rate', d_col_amount: 'Amount', d_total_hours: 'Total hours',
@@ -165,6 +165,7 @@ const en = {
   acc_Blue: 'Blue', acc_Violet: 'Violet', acc_Green: 'Green', acc_Amber: 'Amber', acc_Red: 'Red', acc_Charcoal: 'Charcoal',
   overpay_line: 'Overpayment on {number}',
   date_fmt: '{d} {m} {y}',
+  tag_credited: 'Credited', tip_by: ' by {date}', days_one: '1 day', days_n: '{n} days', tip_overdue: 'Overdue · {days}, {balance} still due', tip_part: 'Part paid · {paid} received, {balance} due{by}', tip_quote_sent: 'Quote sent', tip_sent: 'Sent · {balance} due{by}', tip_overpaid: 'Paid · {amount} more than the total was received', tip_paid: 'Paid in full', tip_credited: 'Credited · a credit note covers the whole invoice', tip_void: 'Void · left out of every total', tip_credit: 'Credit note', tip_receipt: 'Receipt for invoice {number}', tip_converted: 'Quote converted to an invoice', tip_converted_to: 'Quote converted to invoice {number}', tip_draft: 'Draft · not sent yet', st_overdue_days: 'Overdue · {days}', st_overpaid: 'Paid · overpaid {amount}', doc_mark_sent: 'Mark sent', unmark_sent: 'Unmark sent', undo_payment: 'Undo last payment', paid_in_full: 'Paid in full', paid_on: 'Paid on', badge_overdue_one: '1 overdue invoice', badge_overdue_n: '{n} overdue invoices', badge_review_one: '1 repeating draft to review', badge_review_n: '{n} repeating drafts to review', pv_back: 'Back to the normal size', pv_filling: 'Filling the width. Click to fit the whole page', pv_fitting: 'Fitting the whole page. Click to fill the width', remove_line: 'Remove this line', remove_payment_amt: 'Remove the {amount} payment', remove_expense: 'Remove this expense and its receipt copy', support: 'Support this app', support_btn: 'Buy me a meal deal',
 };
 EN_MONTHS.forEach((m, i) => { en[`month_${i + 1}`] = m; });
 
@@ -175,7 +176,7 @@ const es = {
   update_available: 'Actualización disponible', restart: 'Reiniciar', dismiss: 'Cerrar',
   client: 'Cliente', bill_to: 'Facturar a', bill_to_ph: 'Ana García, Acme S.L.', address: 'Dirección', optional: 'Opcional', project: 'Proyecto',
   project_ph: 'Rediseño web', invoice: 'Factura', number: 'Número', date: 'Fecha', work: 'Trabajo', description: 'Descripción', hrs: 'H',
-  rate: 'Tarifa', dup_line: 'Duplicar, día siguiente', remove: 'Eliminar', reorder: 'Arrastra para reordenar ({key} + flechas)', reorder_label: 'Reordenar línea',
+  rate: 'Tarifa', dup_line: 'Duplicar esta línea para el día siguiente', remove: 'Eliminar', reorder: 'Arrastra para reordenar ({key} + flechas)', reorder_label: 'Reordenar línea',
   add_line: 'Añadir línea', warn_dates: 'Hay trabajo con fecha posterior a la de la factura.', save: 'Guardar', hours_n: '{n} horas', due_on: 'vence el {date}',
   generating: 'Generando…',
   total: 'Total', sent: 'Enviada', due: 'Vencimiento', paid: 'Pagada', overdue_one: 'vencida hace {n} día', overdue_other: 'vencida hace {n} días', status: 'Estado',
@@ -197,7 +198,7 @@ const es = {
   d_quote: 'PRESUPUESTO', d_quote_number: 'Número de presupuesto:', d_quote_date: 'Fecha del presupuesto:', d_quote_total: 'Total', d_quote_blank: '[Número de presupuesto]',
   d_credit: 'NOTA DE ABONO', d_credit_number: 'Número de abono:', d_credit_date: 'Fecha del abono:', d_credit_total: 'Total abonado', d_credit_blank: '[Número de abono]',
   d_receipt: 'RECIBO', d_receipt_number: 'Número de recibo:', d_receipt_date: 'Fecha del recibo:', d_receipt_total: 'Importe pagado', d_receipt_blank: '[Número de recibo]',
-  d_receipt_for: 'Recibo de la factura:', d_invoice_total: 'Total de la factura', d_credited: 'Abonado', d_still_due: 'Pendiente de pago', d_payments: 'Pagos recibidos',
+  d_receipt_for: 'Recibo de la factura:', d_invoice_total: 'Total de la factura', d_credited: 'Abonado', d_still_due: 'Pendiente de pago', d_refunded: 'Reembolsado', d_overpaid: 'Pagado de más', d_payments: 'Pagos recibidos',
   d_paid_full: 'Pagado en su totalidad. Gracias.', d_part_paid: 'Quedan {amount} pendientes de pago en esta factura.',
   d_vat: 'NIF/IVA:', d_valid: 'Válido hasta:', d_credit_for: 'Abono de la factura:', d_bill_to: 'Facturar a:', d_project: 'Proyecto:', d_work: 'Trabajo realizado',
   d_col_date: 'Fecha', d_col_desc: 'Descripción', d_col_hours: 'Horas', d_col_rate: 'Tarifa', d_col_amount: 'Importe', d_total_hours: 'Total de horas',
@@ -321,6 +322,7 @@ const es = {
   overpay_line: 'Pago en exceso de {number}',
   date_fmt: '{d} de {m} de {y}',
   ...months(['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']),
+  tag_credited: 'Abonada', tip_by: ' antes del {date}', days_one: '1 día', days_n: '{n} días', tip_overdue: 'Vencida · {days}, quedan {balance} por pagar', tip_part: 'Pago parcial · {paid} recibidos, {balance} pendientes{by}', tip_quote_sent: 'Presupuesto enviado', tip_sent: 'Enviada · {balance} pendientes{by}', tip_overpaid: 'Pagada · se recibieron {amount} más del total', tip_paid: 'Pagada en su totalidad', tip_credited: 'Abonada · una nota de abono cubre toda la factura', tip_void: 'Anulada · fuera de todos los totales', tip_credit: 'Nota de abono', tip_receipt: 'Recibo de la factura {number}', tip_converted: 'Presupuesto convertido en factura', tip_converted_to: 'Presupuesto convertido en la factura {number}', tip_draft: 'Borrador · aún no enviado', st_overdue_days: 'Vencida · {days}', st_overpaid: 'Pagada · pago de más {amount}', doc_mark_sent: 'Marcar como enviada', unmark_sent: 'Desmarcar enviada', undo_payment: 'Deshacer último pago', paid_in_full: 'Pagada en su totalidad', paid_on: 'Pagada el', badge_overdue_one: '1 factura vencida', badge_overdue_n: '{n} facturas vencidas', badge_review_one: '1 borrador periódico por revisar', badge_review_n: '{n} borradores periódicos por revisar', pv_back: 'Volver al tamaño normal', pv_filling: 'Ocupa todo el ancho. Haz clic para ver la página entera', pv_fitting: 'Muestra la página entera. Haz clic para ocupar todo el ancho', remove_line: 'Quitar esta línea', remove_payment_amt: 'Quitar el pago de {amount}', remove_expense: 'Quitar este gasto y la copia de su recibo', support: 'Apoya esta app', support_btn: 'Invítame a comer',
 };
 
 const fr = {
@@ -328,7 +330,7 @@ const fr = {
   update_available: 'Mise à jour disponible', restart: 'Redémarrer', dismiss: 'Fermer',
   client: 'Client', bill_to: 'Facturer à', bill_to_ph: 'Marie Dupont, Acme SARL', address: 'Adresse', optional: 'Facultatif', project: 'Projet',
   project_ph: 'Refonte du site', invoice: 'Facture', number: 'Numéro', date: 'Date', work: 'Travail', description: 'Description', hrs: 'H',
-  rate: 'Tarif', dup_line: 'Dupliquer, jour suivant', remove: 'Supprimer', reorder: 'Glisser pour réordonner ({key} + flèches)', reorder_label: 'Réordonner la ligne',
+  rate: 'Tarif', dup_line: 'Dupliquer cette ligne pour le jour suivant', remove: 'Supprimer', reorder: 'Glisser pour réordonner ({key} + flèches)', reorder_label: 'Réordonner la ligne',
   add_line: 'Ajouter une ligne', warn_dates: 'Du travail est daté après la date de la facture.', save: 'Enregistrer', hours_n: '{n} heures', due_on: 'échéance {date}',
   generating: 'Création…',
   total: 'Total', sent: 'Envoyée', due: 'Échéance', paid: 'Payée', overdue_one: 'en retard de {n} jour', overdue_other: 'en retard de {n} jours', status: 'Statut',
@@ -350,7 +352,7 @@ const fr = {
   d_quote: 'DEVIS', d_quote_number: 'Numéro de devis :', d_quote_date: 'Date du devis :', d_quote_total: 'Total', d_quote_blank: '[Numéro de devis]',
   d_credit: 'AVOIR', d_credit_number: 'Numéro d’avoir :', d_credit_date: 'Date de l’avoir :', d_credit_total: 'Total de l’avoir', d_credit_blank: '[Numéro d’avoir]',
   d_receipt: 'REÇU', d_receipt_number: 'Numéro de reçu :', d_receipt_date: 'Date du reçu :', d_receipt_total: 'Montant payé', d_receipt_blank: '[Numéro de reçu]',
-  d_receipt_for: 'Reçu pour la facture :', d_invoice_total: 'Total de la facture', d_credited: 'Crédité', d_still_due: 'Reste à payer', d_payments: 'Paiements reçus',
+  d_receipt_for: 'Reçu pour la facture :', d_invoice_total: 'Total de la facture', d_credited: 'Crédité', d_still_due: 'Reste à payer', d_refunded: 'Remboursé', d_overpaid: 'Trop-perçu', d_payments: 'Paiements reçus',
   d_paid_full: 'Payé intégralement. Merci.', d_part_paid: 'Il reste {amount} à payer sur cette facture.',
   d_vat: 'N° de TVA :', d_valid: 'Valable jusqu’au :', d_credit_for: 'Avoir sur la facture :', d_bill_to: 'Facturer à :', d_project: 'Projet :', d_work: 'Travail réalisé',
   d_col_date: 'Date', d_col_desc: 'Description', d_col_hours: 'Heures', d_col_rate: 'Tarif', d_col_amount: 'Montant', d_total_hours: 'Total des heures',
@@ -476,6 +478,7 @@ const fr = {
   overpay_line: 'Trop-perçu sur {number}',
   date_fmt: '{d} {m} {y}',
   ...months(['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre']),
+  tag_credited: 'Créditée', tip_by: ' d’ici le {date}', days_one: '1 jour', days_n: '{n} jours', tip_overdue: 'En retard · {days}, {balance} encore dus', tip_part: 'Payée en partie · {paid} reçus, {balance} dus{by}', tip_quote_sent: 'Devis envoyé', tip_sent: 'Envoyée · {balance} dus{by}', tip_overpaid: 'Payée · {amount} reçus en plus du total', tip_paid: 'Payée intégralement', tip_credited: 'Créditée · un avoir couvre toute la facture', tip_void: 'Annulée · exclue de tous les totaux', tip_credit: 'Avoir', tip_receipt: 'Reçu pour la facture {number}', tip_converted: 'Devis converti en facture', tip_converted_to: 'Devis converti en facture {number}', tip_draft: 'Brouillon · pas encore envoyé', st_overdue_days: 'En retard · {days}', st_overpaid: 'Payée · trop-perçu de {amount}', doc_mark_sent: 'Marquer comme envoyée', unmark_sent: 'Annuler l’envoi', undo_payment: 'Annuler le dernier paiement', paid_in_full: 'Payée intégralement', paid_on: 'Payée le', badge_overdue_one: '1 facture en retard', badge_overdue_n: '{n} factures en retard', badge_review_one: '1 brouillon récurrent à vérifier', badge_review_n: '{n} brouillons récurrents à vérifier', pv_back: 'Revenir à la taille normale', pv_filling: 'Remplit la largeur. Cliquez pour voir toute la page', pv_fitting: 'Affiche toute la page. Cliquez pour remplir la largeur', remove_line: 'Supprimer cette ligne', remove_payment_amt: 'Supprimer le paiement de {amount}', remove_expense: 'Supprimer cette dépense et la copie du justificatif', support: 'Soutenir cette app', support_btn: 'Offrez-moi un repas',
 };
 
 const de = {
@@ -483,7 +486,7 @@ const de = {
   update_available: 'Update verfügbar', restart: 'Neu starten', dismiss: 'Schließen',
   client: 'Kunde', bill_to: 'Rechnung an', bill_to_ph: 'Anna Schmidt, Acme', address: 'Adresse', optional: 'Optional', project: 'Projekt',
   project_ph: 'Website-Relaunch', invoice: 'Rechnung', number: 'Nummer', date: 'Datum', work: 'Leistungen', description: 'Beschreibung', hrs: 'Std.',
-  rate: 'Satz', dup_line: 'Duplizieren, nächster Tag', remove: 'Entfernen', reorder: 'Zum Umsortieren ziehen ({key} + Pfeiltasten)', reorder_label: 'Zeile umsortieren',
+  rate: 'Satz', dup_line: 'Diese Zeile für den nächsten Tag duplizieren', remove: 'Entfernen', reorder: 'Zum Umsortieren ziehen ({key} + Pfeiltasten)', reorder_label: 'Zeile umsortieren',
   add_line: 'Zeile hinzufügen', warn_dates: 'Einige Leistungen liegen nach dem Rechnungsdatum.', save: 'Sichern', hours_n: '{n} Stunden', due_on: 'fällig am {date}',
   generating: 'Wird erstellt…',
   total: 'Gesamt', sent: 'Gesendet', due: 'Fällig', paid: 'Bezahlt', overdue_one: '{n} Tag überfällig', overdue_other: '{n} Tage überfällig', status: 'Status',
@@ -505,7 +508,7 @@ const de = {
   d_quote: 'ANGEBOT', d_quote_number: 'Angebotsnummer:', d_quote_date: 'Angebotsdatum:', d_quote_total: 'Gesamt', d_quote_blank: '[Angebotsnummer]',
   d_credit: 'GUTSCHRIFT', d_credit_number: 'Gutschriftnummer:', d_credit_date: 'Gutschriftdatum:', d_credit_total: 'Gutschrift gesamt', d_credit_blank: '[Gutschriftnummer]',
   d_receipt: 'QUITTUNG', d_receipt_number: 'Quittungsnummer:', d_receipt_date: 'Quittungsdatum:', d_receipt_total: 'Bezahlter Betrag', d_receipt_blank: '[Quittungsnummer]',
-  d_receipt_for: 'Quittung zu Rechnung:', d_invoice_total: 'Rechnungsbetrag', d_credited: 'Gutgeschrieben', d_still_due: 'Noch offen', d_payments: 'Erhaltene Zahlungen',
+  d_receipt_for: 'Quittung zu Rechnung:', d_invoice_total: 'Rechnungsbetrag', d_credited: 'Gutgeschrieben', d_still_due: 'Noch offen', d_refunded: 'Erstattet', d_overpaid: 'Zu viel bezahlt', d_payments: 'Erhaltene Zahlungen',
   d_paid_full: 'Vollständig bezahlt. Vielen Dank.', d_part_paid: 'Auf diese Rechnung sind noch {amount} offen.',
   d_vat: 'USt-IdNr.:', d_valid: 'Gültig bis:', d_credit_for: 'Gutschrift zu Rechnung:', d_bill_to: 'Rechnung an:', d_project: 'Projekt:', d_work: 'Erbrachte Leistungen',
   d_col_date: 'Datum', d_col_desc: 'Beschreibung', d_col_hours: 'Stunden', d_col_rate: 'Satz', d_col_amount: 'Betrag', d_total_hours: 'Stunden gesamt',
@@ -630,6 +633,7 @@ const de = {
   overpay_line: 'Überzahlung zu {number}',
   date_fmt: '{d}. {m} {y}',
   ...months(['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember']),
+  tag_credited: 'Gutgeschrieben', tip_by: ' bis {date}', days_one: '1 Tag', days_n: '{n} Tage', tip_overdue: 'Überfällig · {days}, noch {balance} offen', tip_part: 'Teilweise bezahlt · {paid} erhalten, {balance} offen{by}', tip_quote_sent: 'Angebot gesendet', tip_sent: 'Gesendet · {balance} offen{by}', tip_overpaid: 'Bezahlt · {amount} mehr als der Gesamtbetrag erhalten', tip_paid: 'Vollständig bezahlt', tip_credited: 'Gutgeschrieben · eine Gutschrift deckt die ganze Rechnung', tip_void: 'Storniert · in keiner Summe enthalten', tip_credit: 'Gutschrift', tip_receipt: 'Quittung zu Rechnung {number}', tip_converted: 'Angebot in Rechnung umgewandelt', tip_converted_to: 'Angebot in Rechnung {number} umgewandelt', tip_draft: 'Entwurf · noch nicht gesendet', st_overdue_days: 'Überfällig · {days}', st_overpaid: 'Bezahlt · {amount} zu viel', doc_mark_sent: 'Als gesendet markieren', unmark_sent: 'Nicht mehr gesendet', undo_payment: 'Letzte Zahlung rückgängig', paid_in_full: 'Vollständig bezahlt', paid_on: 'Bezahlt am', badge_overdue_one: '1 überfällige Rechnung', badge_overdue_n: '{n} überfällige Rechnungen', badge_review_one: '1 wiederkehrender Entwurf zu prüfen', badge_review_n: '{n} wiederkehrende Entwürfe zu prüfen', pv_back: 'Zurück zur normalen Größe', pv_filling: 'Füllt die Breite. Klicken, um die ganze Seite zu sehen', pv_fitting: 'Zeigt die ganze Seite. Klicken, um die Breite zu füllen', remove_line: 'Diese Zeile entfernen', remove_payment_amt: 'Zahlung über {amount} entfernen', remove_expense: 'Diese Ausgabe und die Belegkopie entfernen', support: 'Diese App unterstützen', support_btn: 'Spendier mir ein Mittagessen',
 };
 
 const DICTS = { en, es, fr, de };

@@ -46,9 +46,11 @@ function receiptSums(data) {
   const received = Array.isArray(data.received) ? data.received : [];
   const paid = received.reduce((a, p) => a + (Number(p.amount) || 0), 0);
   const total = Number(data.invoice_total) || 0;
-  // Only the credit that went towards the bill shows; credit for an overpayment is owed back, not taken off.
-  const credited = Math.min(Number(data.credited) || 0, Math.max(0, total - paid));
-  return { received, paid, total, credited, balance: Math.max(0, total - paid - credited) };
+  // Credit notes take money off the bill; refund notes hand an overpayment back and are listed apart.
+  const credited = Number(data.credited) || 0;
+  const refunded = Number(data.refunded) || 0;
+  const owed = Math.max(0, total - credited);
+  return { received, paid, total, credited, refunded, balance: Math.max(0, owed - paid), overpaid: Math.max(0, paid - owed - refunded) };
 }
 
 function buildLines(lines) {
@@ -181,6 +183,7 @@ function buildEmail(data, total, config, sender) {
     rows.push(...projectRow(data), ['Amount paid', money(r.paid)]);
     if (last) rows.push(['Last payment', longDate(new Date(`${last}T12:00:00`))]);
     if (r.balance) rows.push(['Still to pay', money(r.balance)]);
+    if (r.overpaid) rows.push(['Overpaid', money(r.overpaid)]);
     card = {
       badge: 'RECEIPT', intro: `Thank you for your payment. Please find receipt ${data.number}${forProject(data)} attached.`, rows,
       close: r.balance ? `The remaining ${money(r.balance)} is still due on invoice ${data.receipt_for}.` : 'Nothing more is owed on this invoice.',
