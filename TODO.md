@@ -3,9 +3,14 @@
 Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 
 - Icon: switch to the two-tone line-drawing coin in `build/icon-line.svg`, then `npm run icon`. Jack wants it later, not now.
-- Email sending: scoped below (Send email). Copy email stays.
+- Email sending: built on `claude/send-email-024ed4` (commit 734fa53, off `accounting-ui`), not merged. See Send email.
 
-## Send email (scoped 2026-11-09, building on `send-email` off `accounting-ui`)
+## Send email (built 2026-11-09 on `claude/send-email-024ed4`, commit 734fa53, not merged)
+
+- Built: Send on invoices, quotes, credit notes, overdue reminders; drafts in Mail/Outlook (PDF attached), Gmail/Outlook web, mailto; "Did you send it?"; Settings Email group (Send with, linked account, Unlink); app-password page with guides (iCloud, Gmail, Fastmail, Yahoo, other); Google and Microsoft sign-in code. 48 tests pass, screenshots checked.
+- Tried by hand: an Apple Mail draft opened through the AppleScript; live TLS/STARTTLS/IMAP sign-in rejected a fake login as expected. Not tried: a real send from any account, Outlook for Mac, the in-app Send button in `npm run dev`, the Automation prompt in a signed build.
+- Jack to do: Google Cloud OAuth client and Azure app registration, privacy page on jdmm.dev, Google verification. Steps in `docs/email-setup.md` on the branch. Then put the IDs in `OAUTH_IDS` in `src/oauth.js`.
+- Receipts: add the kind to `gen.KINDS` and `buildEmail` once `feat/receipts` merges; Send then works for them.
 
 Free for every user, no server. Send button on invoices, overdue reminders, quotes, credit notes and receipts (receipts once `feat/receipts` is merged). Wording reuses `emailCard`; no em dashes.
 
