@@ -410,3 +410,8 @@ test('an overpayment can come back as a credit note draft with no PDF', () => {
   assert.equal(acc.balancePence(paid), 0);
   assert.equal(acc.settle(paid, 0, '2026-11-20').status, 'paid');
 });
+
+test('support link opens the revolut.me page', () => {
+  const { SUPPORT_URL } = require('../src/support');
+  assert.equal(SUPPORT_URL, 'https://revolut.me/jackmaclay');
+});

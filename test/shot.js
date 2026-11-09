@@ -61,6 +61,9 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = 'light';
   await sleep(600);
   await shot('5b-settings-light');
+  await run(`document.getElementById('support').scrollIntoView({ block: 'center' })`);
+  await sleep(300);
+  await shot('5d-settings-support');
   await run(`document.getElementById('nav-new').click()`);
   await shot('5c-new-light');
   nativeTheme.themeSource = 'dark';

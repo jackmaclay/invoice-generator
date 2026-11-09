@@ -17,6 +17,7 @@ const preview = require('./src/preview');
 const invoice = require('./src/invoice');
 const { watchForUpdate } = require('./src/updates');
 const { htmlToPdf } = require('./src/pdf');
+const { SUPPORT_URL } = require('./src/support');
 
 if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_USERDATA);
 
@@ -196,6 +197,7 @@ function registerHandlers() {
     };
   }));
   ipcMain.handle('app:restart', () => { log.info('restart for update'); app.relaunch(); app.exit(0); });
+  ipcMain.handle('app:support', guard('app:support', () => { shell.openExternal(SUPPORT_URL); return {}; }));
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
   ipcMain.handle('config:save', guard('config:save', async (posted) => {

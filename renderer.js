@@ -833,6 +833,7 @@ function viewSettings() {
       <div class="fr"><label>Currency</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>Keep invoice history</label><button class="sw" id="keep" role="switch"></button></div>
       <div class="fr"><label>Log files</label><button class="link end" id="logs">Open folder</button></div>
+      <div class="fr"><label>Support this app</label><button class="link end" id="support">Buy me a meal deal</button></div>
       <div class="fr"><label>Version</label><span class="end dim">${esc(S.version || '')}</span></div>
       <div class="fr"><label>History</label><button class="link end" id="clear">Clear history</button></div></div>
     <div class="bar"><span class="note" id="msg"></span></div>
@@ -855,6 +856,7 @@ function viewSettings() {
   $('#currency').value = S.values.CURRENCY || 'GBP';
   $('#currency').onchange = () => { settingsPreview(); };
   $('#logs').onclick = () => api.openLogs();
+  $('#support').onclick = () => api.openSupport();
   document.querySelectorAll('[data-rem]').forEach((b) => { b.onclick = () => go('reminder', b.dataset.rem); });
   paint();
   $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); S.queueSave(0); }; });
