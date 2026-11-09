@@ -9,9 +9,11 @@
     --active:rgba(255,255,255,.12); --side:rgba(30,30,32,.38); --accent:#0A84FF; --red:#FF453A; --orange:#FF9F0A; --green:#30D158; --field:rgba(255,255,255,.07); }
 }
 * { box-sizing:border-box; }
-html, body { margin:0; height:100%; background:transparent; color:var(--ink); overflow:hidden;
+html, body { margin:0; height:100%; background:transparent; color:var(--ink); overflow:hidden; -webkit-app-region:drag;
   font:13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased; user-select:none; }
 body { display:grid; grid-template-columns:264px 1fr; }
+/* The window background and the gaps between panels drag the window; panels, sheets and the toast do not. */
+.side, .main, .modal, .toast { -webkit-app-region:no-drag; }
 button { font:inherit; color:inherit; background:none; border:0; cursor:default; }
 input, textarea, select { font:inherit; color:inherit; user-select:text; }
 

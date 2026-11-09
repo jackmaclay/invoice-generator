@@ -136,6 +136,9 @@ app.whenReady().then(async () => {
   await run(`go('detail', ${JSON.stringify(old.entry.id)})`);
   await sleep(600);
   await shot('17-overpaid');
+  log.push('tips: ' + await run(`[...document.querySelectorAll('.row .rp')].map((e) => e.title).join(' | ')`));
+  log.push('badge tips: ' + await run(`[...document.querySelectorAll('.badge')].filter((b) => !b.hidden).map((b) => b.title).join(' | ')`));
+  log.push('drag: ' + await run(`['body', '.side', '.side-top', '.main', '.top', '.scroll', '#modal'].map((q) => q + '=' + (getComputedStyle(document.querySelector(q)).webkitAppRegion || '?')).join(' ')`));
   log.push('overpaid: ' + await run(`S.history.find((e) => e.id === ${JSON.stringify(old.entry.id)}).overpaidText`));
   await run(`document.getElementById('nav-recurring').click()`);
   await sleep(500);

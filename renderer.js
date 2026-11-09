@@ -20,6 +20,21 @@ const tail = (v) => (v ? '••••' + String(v).slice(-2) : '');
 const company = (billTo) => String(billTo).split(',').pop().trim();
 const pm = (pence) => (pence < 0 ? '-' : '') + gbp(Math.abs(pence) / 100);
 const KIND_WORD = { invoice: 'Invoice', quote: 'Quote', credit: 'Credit note' };
+// Hover text for a status dot: what it means for this document, with the figures.
+function statusTip(e) {
+  const s = e.effective || e.status || 'draft';
+  const by = e.dueISO ? ` by ${longFromISO(e.dueISO)}` : '';
+  const days = `${e.overdueDays} day${e.overdueDays === 1 ? '' : 's'}`;
+  if (s === 'overdue') return `Overdue · ${days}, ${e.balanceText} still due`;
+  if (s === 'part') return `Part paid · ${e.paidText} received, ${e.balanceText} due${by}`;
+  if (s === 'sent') return e.kind === 'quote' ? 'Quote sent' : `Sent · ${e.balanceText} due${by}`;
+  if (s === 'paid') return e.overpaid > 0 ? `Paid · ${e.overpaidText} more than the total was received` : 'Paid in full';
+  if (s === 'credited') return 'Credited · a credit note covers the whole invoice';
+  if (s === 'void') return 'Void · left out of every total';
+  if (s === 'credit') return 'Credit note';
+  if (s === 'converted') return `Quote converted to an invoice${e.convertedTo ? ` (${e.convertedTo})` : ''}`;
+  return 'Draft · not sent yet';
+}
 const STATUS_TAG = { part: ['Part paid', 'blue'], void: ['Void', ''], credit: ['Credit', ''], converted: ['Converted', ''], overdue: ['Overdue', 'red'], paid: ['Paid', 'green'], credited: ['Credited', ''], sent: ['Sent', 'orange'] };
 const METHODS = ['Bank transfer', 'Cash', 'Card', 'Cheque', 'Other'];
 // A sheet in the macOS style: grey Cancel, red or blue action, optional tickbox. Enter picks the safe button for a destructive action.
@@ -69,7 +84,9 @@ function renderSide() {
   for (const v of ['new', 'overview', 'overdue', 'expenses', 'clients', 'recurring', 'settings']) $(`#nav-${v}`).classList.toggle('on', S.view === v);
   const late = S.history.filter((e) => e.effective === 'overdue').length;
   const review = S.history.filter((e) => e.recurringId && !e.pdf && !e.voided).length;
-  for (const [id, n] of [['#b-overdue', late], ['#b-recurring', review]]) { $(id).hidden = !n; $(id).textContent = n; }
+  for (const [id, n, what] of [['#b-overdue', late, 'overdue invoice'], ['#b-recurring', review, 'repeating draft']]) {
+    $(id).hidden = !n; $(id).textContent = n; $(id).title = `${n} ${what}${n === 1 ? '' : 's'}${what === 'repeating draft' ? ' to review' : ''}`;
+  }
   const who = (S.values.NAME || '').trim();
   $('#who').textContent = who || 'Settings';
   $('#av').textContent = (who[0] || 'S').toUpperCase();
@@ -85,7 +102,7 @@ function renderSide() {
   }
   box.innerHTML = [...groups].map(([name, items]) => `<div class="group-h">${esc(name)}</div>` + items.map((e) =>
     `<button class="row${S.view === 'detail' && S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}"><span class="rn${e.voided ? ' void' : ''}">${esc(e.number)}</span>`
-    + `<span class="rp${e.voided ? ' void' : ''}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}" title="${e.effective}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
+    + `<span class="rp${e.voided ? ' void' : ''}" title="${esc(statusTip(e))}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
   box.querySelectorAll('.row').forEach((b) => { b.onclick = () => go('detail', b.dataset.id); });
 }
 
@@ -142,7 +159,10 @@ function fitPreview() {
   const iframe = frame.querySelector('iframe');
   if (iframe) { iframe.style.transform = `scale(${s})`; iframe.style.height = `${pageH}px`; }
   const label = box.querySelector('.pvzoom');
-  if (label) label.textContent = PV.zoom === 1 ? (PV.fill ? 'Fill' : 'Fit') : `${Math.round(PV.zoom * 100)}%`;
+  if (label) {
+    label.textContent = PV.zoom === 1 ? (PV.fill ? 'Fill' : 'Fit') : `${Math.round(PV.zoom * 100)}%`;
+    label.title = PV.zoom !== 1 ? 'Back to the normal size' : PV.fill ? 'Filling the width. Click to fit the whole page' : 'Fitting the whole page. Click to fill the width';
+  }
 }
 window.addEventListener('resize', fitPreview);
 
@@ -235,7 +255,7 @@ function lineRow(v = {}, after = null) {
   row.className = 'line';
   row.innerHTML = `<input data-k="description" placeholder="Description"><input type="date" data-k="date">
     <input data-k="hours" inputmode="decimal" placeholder="Hrs"><input data-k="rate" inputmode="decimal" placeholder="Rate">
-    <button class="ico dup" title="Duplicate, next day">⧉</button><button class="ico del" title="Remove">×</button>`;
+    <button class="ico dup" title="Duplicate this line for the next day">⧉</button><button class="ico del" title="Remove this line">×</button>`;
   const set = (k, val) => { row.querySelector(`[data-k=${k}]`).value = val; };
   set('date', v.date || today()); set('description', v.description || ''); set('hours', v.hours || ''); set('rate', v.rate ?? defaultRate());
   const [dup, del] = row.querySelectorAll('button');
@@ -452,7 +472,7 @@ function viewDetail(entry) {
     client && client.email ? info('Email', esc(client.email)) : '',
     info('Project', esc(entry.project)),
     info('Date', esc(entry.date)),
-    info(kind === 'credit' ? 'Credit' : 'Total', `<span class="stat">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
+    info(kind === 'credit' ? 'Credit' : 'Total', `<span class="stat" title="${esc(statusTip(entry))}">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
     part ? info('Paid so far', esc(entry.paidText)) : '',
     kind === 'invoice' && entry.credited > 0 ? info('Credited', esc(entry.creditedText)) : '',
     kind === 'invoice' && status !== 'paid' && status !== 'draft' && !entry.voided ? info('Balance due', `<b>${esc(entry.balanceText)}</b>`) : '',
@@ -466,7 +486,7 @@ function viewDetail(entry) {
   ].join('');
   const canPay = kind === 'invoice' && stored && !entry.voided && entry.balance > 0;
   const payRows = (entry.payments || []).map((p) => `<div class="info"><span>${p.date ? esc(dmyFromISO(p.date)) : ''}${p.method ? ` · ${esc(p.method)}` : ''}</span>`
-    + `<span>${esc(p.text)}${p.id !== 'legacy' && stored ? ` <button class="xbtn" data-pay="${esc(p.id)}" title="Remove payment">×</button>` : ''}</span></div>`).join('');
+    + `<span>${esc(p.text)}${p.id !== 'legacy' && stored ? ` <button class="xbtn" data-pay="${esc(p.id)}" title="Remove the ${esc(p.text)} payment">×</button>` : ''}</span></div>`).join('');
   const payForm = canPay ? `<div class="fr"><label>Amount</label><input id="p-amt" inputmode="decimal" value="${(entry.balance / 100).toFixed(2)}"></div>
       <div class="fr"><label>Date</label><input id="p-date" type="date" value="${today()}"></div>
       <div class="fr"><label>Method</label><select id="p-method">${METHODS.map((m) => `<option>${m}</option>`).join('')}</select></div>
@@ -676,7 +696,7 @@ async function viewExpenses() {
     <p class="cap">${r.items.length} expense${r.items.length === 1 ? '' : 's'}</p>
     ${r.items.length ? `<table class="tbl"><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>VAT</th><th></th></tr></thead><tbody>${r.items.map((x) =>
     `<tr><td>${esc(dmyFromISO(x.date))}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${pm(x.amount)}</td><td>${pm(x.vat)}</td>
-      <td>${x.hasReceipt ? `<button class="linkbtn" data-r="${esc(x.id)}">Receipt</button> ` : ''}<button class="xbtn" data-x="${esc(x.id)}" title="Remove">×</button></td></tr>`).join('')}</tbody>
+      <td>${x.hasReceipt ? `<button class="linkbtn" data-r="${esc(x.id)}">Receipt</button> ` : ''}<button class="xbtn" data-x="${esc(x.id)}" title="Remove this expense and its receipt copy">×</button></td></tr>`).join('')}</tbody>
       <tfoot><tr><td colspan="3">Total</td><td>${pm(total)}</td><td></td><td></td></tr></tfoot></table>` : '<div class="g"><div class="info"><span>No expenses yet</span><span></span></div></div>'}</div>`;
   let withReceipt = false;
   const msg = $('#msg');
