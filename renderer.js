@@ -29,7 +29,7 @@ const shownLong = (text) => {
 };
 const kindWord = (k) => t(`k_${k}`);
 const statusLabel = (s) => (['draft', 'sent', 'paid'].includes(s) ? t(`st_${s}`) : STATUS_TAG[s] ? t(STATUS_TAG[s][0]) : s);
-const STATUS_TAG = { part: ['tag_part', 'blue'], void: ['tag_void', ''], credit: ['tag_credit', ''], converted: ['tag_converted', ''], overdue: ['tag_overdue', 'red'], paid: ['tag_paid', 'green'], sent: ['tag_sent', 'orange'] };
+const STATUS_TAG = { part: ['tag_part', 'blue'], void: ['tag_void', ''], credit: ['tag_credit', ''], receipt: ['tag_receipt', ''], converted: ['tag_converted', ''], overdue: ['tag_overdue', 'red'], paid: ['tag_paid', 'green'], sent: ['tag_sent', 'orange'] };
 // Payment methods are stored in English; only the label is translated.
 const METHODS = [['Bank transfer', 'm_bank'], ['Cash', 'm_cash'], ['Card', 'm_card'], ['Cheque', 'm_cheque'], ['Other', 'm_other']];
 // A sheet in the macOS style: grey Cancel, red or blue action, optional tickbox. Enter picks the safe button for a destructive action.
@@ -506,13 +506,19 @@ function viewDetail(entry) {
   const segment = segs.map((x) => `<button data-s="${x}" class="${(entry.status || 'draft') === x ? 'on' : ''}">${t(`st_${x}`)}</button>`).join('');
   const part = kind === 'invoice' && entry.paid > 0 && status !== 'paid';
   const late = status === 'overdue';
+  // An invoice links to its receipt; a receipt goes stale when the invoice's payments change after it was made.
+  const receiptOf = kind === 'invoice' && entry.receipt ? S.history.find((e) => e.kind === 'receipt' && e.number === entry.receipt) : null;
+  const invoiceOf = kind === 'receipt' ? S.history.find((e) => (e.kind || 'invoice') === 'invoice' && e.number === d.receipt_for) : null;
+  const stale = (r, inv) => !!(r && inv && inv.receipt === r.number && inv.paid !== r.totalPence);
+  const canReceipt = kind === 'invoice' && stored && !entry.voided && entry.paid > 0;
+  const receiptBtn = !canReceipt ? '' : !receiptOf ? 'make_receipt' : stale(receiptOf, entry) ? 'update_receipt' : 'open_receipt';
   const info = (k, v, cls = '') => `<div class="info"><span>${k}</span><span class="${cls}">${v}</span></div>`;
   const rows = [
     info(t('client'), esc(entry.billTo)),
     client && client.email ? info(t('email'), esc(client.email)) : '',
     entry.project ? info(t('project'), esc(entry.project)) : '',
     info(t('date'), esc(shownLong(entry.date))),
-    info(kind === 'credit' ? t('credit') : t('total'), `<span class="stat">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
+    info(kind === 'credit' ? t('credit') : kind === 'receipt' ? t('amount_paid') : t('total'), `<span class="stat">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
     part ? info(t('paid_so_far'), esc(entry.paidText)) : '',
     kind === 'invoice' && entry.credited > 0 ? info(t('credited'), esc(entry.creditedText)) : '',
     kind === 'invoice' && status !== 'paid' && status !== 'draft' && !entry.voided ? info(t('balance_due'), `<b>${esc(entry.balanceText)}</b>`) : '',
@@ -521,6 +527,8 @@ function viewDetail(entry) {
     kind === 'quote' && entry.date ? info(t('valid_until'), esc(shownLong(longFromISO(addDays(isoFromLong(entry.date), 30))))) : '',
     entry.paidAt && status === 'paid' ? info(t('paid'), esc(shownLong(longFromISO(entry.paidAt)))) : '',
     kind === 'credit' && d.credit_for ? info(t('credit_for'), esc(d.credit_for)) : '',
+    kind === 'receipt' && d.receipt_for ? info(t('receipt_for'), esc(d.receipt_for)) : '',
+    receiptOf ? info(t('k_receipt'), esc(receiptOf.number)) : '',
     entry.convertedTo ? info(t('converted_to'), esc(entry.convertedTo)) : '',
     entry.voided ? info(t('voided'), esc(entry.voidedAt ? shownLong(longFromISO(entry.voidedAt)) : ''), 'od') : '',
   ].join('');
@@ -534,16 +542,17 @@ function viewDetail(entry) {
   const showPay = kind === 'invoice' && stored && !entry.voided && (payRows || payForm);
   const hasFile = !!entry.pdf;
   $('#view').innerHTML = `<div class="cols"><div>
-    <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${esc(kindWord(kind).toUpperCase())}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) && !(kind === 'credit' && status === 'credit') ? `<span class="tag ${tag[1]}">${esc(t(tag[0]))}</span>` : ''}</h1>
+    <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${esc(kindWord(kind).toUpperCase())}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) && kind !== status ? `<span class="tag ${tag[1]}">${esc(t(tag[0]))}</span>` : ''}</h1>
     <div class="g">${rows}</div>
     ${stored && segs.length && !entry.voided ? `<p class="cap">${t('status')}</p><div class="seg" id="seg">${segment}</div>` : ''}
     ${showPay ? `<p class="cap">${t('payments')}</p><div class="g">${payRows}${payForm}</div>${canPay ? '<p class="note err perr" id="p-err" hidden></p>' : ''}` : ''}
-    <div class="bar acts"><button class="btn primary wide" id="copy">${t('copy_email')}</button></div><div class="bar tight acts">${hasFile ? `<button class="btn" id="pdf">${t('open_pdf')}</button><button class="btn" id="rev">${t(OS === 'mac' ? 'show_finder' : 'show_folder')}</button>` : ''}<button class="btn" id="edit">${t('edit')}</button><button class="btn" id="dup">${t('dup_new')}</button></div>
-    ${stored && !entry.voided ? `<div class="bar tight acts">${kind === 'invoice' ? `<button class="btn" id="credit">${t('issue_credit')}</button><button class="btn" id="repeat">${t('repeat')}</button>` : ''}${kind === 'quote' && !entry.convertedTo ? `<button class="btn" id="convert">${t('convert')}</button>` : ''}</div>` : ''}
+    <div class="bar acts"><button class="btn primary wide" id="copy">${t('copy_email')}</button></div><div class="bar tight acts">${hasFile ? `<button class="btn" id="pdf">${t('open_pdf')}</button><button class="btn" id="rev">${t(OS === 'mac' ? 'show_finder' : 'show_folder')}</button>` : ''}${kind === 'receipt' ? '' : `<button class="btn" id="edit">${t('edit')}</button><button class="btn" id="dup">${t('dup_new')}</button>`}</div>
+    ${stored && !entry.voided ? `<div class="bar tight acts">${receiptBtn ? `<button class="btn" id="receipt">${t(receiptBtn)}</button>` : ''}${kind === 'invoice' ? `<button class="btn" id="credit">${t('issue_credit')}</button><button class="btn" id="repeat">${t('repeat')}</button>` : ''}${kind === 'quote' && !entry.convertedTo ? `<button class="btn" id="convert">${t('convert')}</button>` : ''}</div>` : ''}
     <div class="g block" id="rep" hidden>
       <div class="fr"><label>${t('repeat_lbl')}</label><select id="r-every"><option value="monthly">${t('every_month')}</option><option value="weekly">${t('every_week')}</option></select></div>
       <div class="fr"><label>${t('next_draft')}</label><input id="r-start" type="date"></div>
       <div class="fr"><label></label><button class="btn primary" id="r-go">${t('start_repeating')}</button></div></div>
+    ${stale(entry, invoiceOf) ? `<p class="note">${t('receipt_stale')}</p>` : ''}
     <div class="bar"><span class="note" id="msg"></span></div>
     ${stored ? `<div class="bar acts"><button class="btn" id="void">${entry.voided ? t('restore') : t('void')}</button><button class="btn danger" id="del">${t('delete')}</button></div>` : ''}
   </div><div class="preview" id="preview"></div></div>`;
@@ -563,10 +572,10 @@ function viewDetail(entry) {
     msg.className = r.ok ? 'note ok' : 'note err';
     msg.textContent = r.ok ? `${t('copied_subject', { subject: email.subject })}${client && client.email ? t('copied_to', { to: client.email }) : ''}` : r.error;
   };
-  $('#dup').onclick = () => viewNew({
+  if ($('#dup')) $('#dup').onclick = () => viewNew({
     kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '', creditFor: d.credit_for || '', lines: linesBack(d, kind === 'credit'),
   });
-  $('#edit').onclick = () => viewNew({
+  if ($('#edit')) $('#edit').onclick = () => viewNew({
     kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: d.number, dateISO: isoFromLong(d.date), creditFor: d.credit_for || '',
     lines: linesBack(d, kind === 'credit'),
   }, stored ? entry.id : null);
@@ -595,6 +604,15 @@ function viewDetail(entry) {
     };
   }
   document.querySelectorAll('[data-pay]').forEach((b) => { b.onclick = async () => { await api.removePayment(entry.id, b.dataset.pay); await refreshHere(); }; });
+  if ($('#receipt')) {
+    $('#receipt').onclick = async () => {
+      if (receiptBtn === 'open_receipt') { go('detail', receiptOf.id); return; }
+      const r = await api.makeReceipt(entry.id);
+      if (!r.ok) { fail(r.error); return; }
+      S.emails[r.entry.id] = r.email;
+      await reload(); renderSide(); go('detail', r.entry.id);
+    };
+  }
   if ($('#credit')) $('#credit').onclick = () => viewNew({
     kind: 'credit', billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '', creditFor: entry.number, lines: linesBack(d, true),
   });

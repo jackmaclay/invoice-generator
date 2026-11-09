@@ -21,7 +21,8 @@ const isISO = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
 const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
 const periodOf = (p) => (p === 'current' || !p ? taxYearOf(todayISO()) : String(p));
 const company = (billTo) => String(billTo || '').split(',').pop().trim() || 'Unknown';
-const prefixFor = (kind, base) => (kind === 'quote' ? 'Q' : kind === 'credit' ? 'CN' : '') + base;
+const prefixFor = (kind, base) => ({ quote: 'Q', credit: 'CN', receipt: 'R' }[kind] || '') + base;
+const RECEIPT_FIELDS = ['receipt_for', 'received', 'invoice_total', 'credited'];
 const isoToLong = (iso) => gen.longDate(new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)), 12));
 const isoToSlash = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const toPence = (v) => Math.round(Number(String(v ?? '').trim() || 0) * 100);
@@ -108,6 +109,8 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     const kind = gen.KINDS.includes(data.kind) ? data.kind : 'invoice';
     data.kind = kind;
     if (!String(data.credit_for || '').trim() || kind !== 'credit') delete data.credit_for;
+    if (kind !== 'receipt') for (const k of RECEIPT_FIELDS) delete data[k];
+    else if (!String(data.receipt_for || '').trim() || !Array.isArray(data.received)) throw new Error('A receipt is made from a paid invoice (Make receipt, or the receipt command)');
     if (!String(data.terms ?? '').trim()) delete data.terms;
     const old = editId ? history.get(editId) : null;
     if (history.list().some((e) => e.number === data.number && e.id !== (old && old.id))) throw new Error(`${data.number} is already used`);
@@ -131,6 +134,8 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
       history.remove(old.id);
     }
     const sender = config.NAME || 'Invoice';
+    // A receipt's figure is what was paid, not what the work came to.
+    const shown = kind === 'receipt' ? gen.receiptSums(data).paid : total;
     const entry = {
       ...(old || {}),
       id: old ? old.id : crypto.randomUUID(),
@@ -140,8 +145,8 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
       billTo: data.bill_to,
       project: data.project,
       date: data.date,
-      total: gen.money(total),
-      totalPence: total,
+      total: gen.money(shown),
+      totalPence: shown,
       dueISO: kind === 'invoice' ? gen.dueISO(data, config) : '',
       status: old ? old.status : 'draft',
       docx,
@@ -254,6 +259,28 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     }
   }
 
+  // A receipt for the money received on an invoice so far. If the invoice already has one, it is made again
+  // with the same number, so it can follow later payments.
+  async function makeReceipt(ref) {
+    const inv = find(ref);
+    if (acc.kindOf(inv) !== 'invoice' || inv.voided) throw new Error('Receipts are made from invoices');
+    const received = acc.paymentsOf(inv).map(({ date, amount, method }) => ({ date, amount, method: METHODS.includes(method) ? method : '' }));
+    if (!received.length) throw new Error('No payments are recorded on this invoice yet');
+    const all = history.list();
+    const old = inv.receipt ? all.find((e) => e.number === inv.receipt && acc.kindOf(e) === 'receipt') : null;
+    const today = todayISO();
+    const number = old ? old.number : gen.nextNumber(prefixFor('receipt', String(inv.number).split('-')[0]), Number(today.slice(0, 4)), all.map((e) => e.number));
+    const d = inv.data;
+    const data = {
+      kind: 'receipt', receipt_for: inv.number, number, date: isoToLong(today), bill_to: d.bill_to, bill_to_address: d.bill_to_address || '', project: d.project,
+      lines: d.lines.map((l) => ({ ...l })), received, invoice_total: acc.totalPence(inv), credited: creditedFor(inv.number),
+    };
+    if (old) data.editId = old.id;
+    const r = await generate(data);
+    history.update(inv.id, { receipt: number });
+    return r;
+  }
+
   function removePayment(ref, paymentId) {
     const entry = find(ref);
     if (!(entry.payments || []).some((p) => p.id === paymentId)) throw new Error('Payment not found');
@@ -301,6 +328,7 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
   // Deleting a document also deletes its PDF from the invoices folder.
   function removeEntry(ref) {
     const e = find(ref);
+    if (acc.kindOf(e) === 'receipt') for (const i of history.list()) if (i.receipt === e.number) history.update(i.id, { receipt: null });
     for (const f of [e.pdf, e.docx]) { if (f && inOutputFolder(f)) { try { fs.unlinkSync(f); } catch { /* already gone */ } } }
     history.remove(e.id);
   }
@@ -374,7 +402,7 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
   }
 
   return {
-    decorate, runRecurring, find, nextNumber, suggestPrefix, generate, create, edit, setStatus, addPayment, removePayment, setVoid,
+    decorate, runRecurring, find, nextNumber, suggestPrefix, generate, create, edit, setStatus, addPayment, removePayment, setVoid, makeReceipt,
     markReminder, reminderEmail, documentEmail, list, show, removeEntry, clearHistory: () => history.clear(),
     clients: { list: () => clients.list(), add: addClient, save: (b, patch) => clients.save(b, patch), remove: (b) => clients.remove(b) },
     addRecurring,

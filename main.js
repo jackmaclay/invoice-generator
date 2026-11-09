@@ -211,6 +211,7 @@ function registerHandlers() {
   ipcMain.handle('history:update', guard('history:update', (id, patch) => { if (patch.status) ops.setStatus(id, patch.status); return {}; }));
   ipcMain.handle('history:payment', guard('history:payment', (id, p, opts) => { ops.addPayment(id, p, opts || {}); return {}; }));
   ipcMain.handle('history:payment-remove', guard('history:payment-remove', (id, paymentId) => { ops.removePayment(id, paymentId); return {}; }));
+  ipcMain.handle('history:receipt', guard('history:receipt', (id) => ops.makeReceipt(id)));
   ipcMain.handle('history:void', guard('history:void', (id, on) => { ops.setVoid(id, on); return {}; }));
   ipcMain.handle('history:reminder', guard('history:reminder', (id) => { ops.markReminder(id); return {}; }));
   ipcMain.handle('history:remind-email', guard('history:remind-email', (id) => ({ email: ops.reminderEmail(id) })));

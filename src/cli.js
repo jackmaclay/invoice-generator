@@ -28,8 +28,8 @@ const TOOLS = [
     run: (a, { ops }) => ({ number: ops.nextNumber(a.client ? ops.suggestPrefix(a.kind || 'invoice', a.client) : (a.prefix || 'INV')) }),
   },
   {
-    name: 'list', description: 'List invoices, quotes and credit notes, newest first.',
-    props: { status: str('draft, sent, part-paid, paid or overdue'), kind: str('invoice, quote or credit'), client: str('Part of the client name') },
+    name: 'list', description: 'List invoices, quotes, credit notes and receipts, newest first.',
+    props: { status: str('draft, sent, part-paid, paid or overdue'), kind: str('invoice, quote, credit or receipt'), client: str('Part of the client name') },
     run: (a, { ops }) => {
       let items = ops.list().items;
       if (a.status) items = items.filter((e) => e.effective === a.status);
@@ -76,6 +76,11 @@ const TOOLS = [
     },
     required: ['id', 'amount'], positional: ['id'],
     run: (a, { ops }) => { ops.addPayment(a.id, a, { allowOver: !!(a.allow_over || a.credit_note), creditNote: !!a.credit_note }); return { item: slim(ops.show(a.id)) }; },
+  },
+  {
+    name: 'receipt', description: 'Make a receipt PDF for the payments on an invoice. Run it again after another payment to update the same receipt.',
+    props: { id: ID }, required: ['id'], positional: ['id'],
+    run: async (a, { ops }) => { const r = await ops.makeReceipt(a.id); return { item: slim(r.entry), pdf: r.entry.pdf, email: { subject: r.email.subject, text: r.email.text } }; },
   },
   {
     name: 'pay_remove', description: 'Remove a recorded payment (ids are in show).', props: { id: ID, payment_id: str('Payment id') }, required: ['id', 'payment_id'], positional: ['id', 'payment_id'],

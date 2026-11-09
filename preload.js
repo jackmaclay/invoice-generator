@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('api', {
   copyEmail: call('email:copy'),
   addPayment: call('history:payment'),
   removePayment: call('history:payment-remove'),
+  makeReceipt: call('history:receipt'),
   voidEntry: call('history:void'),
   logReminder: call('history:reminder'),
   reminderEmail: call('history:remind-email'),

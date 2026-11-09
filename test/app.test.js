@@ -496,3 +496,10 @@ test('an overpayment can come back as a credit note draft with no PDF', () => {
   assert.equal(acc.balancePence(paid), 0);
   assert.equal(acc.settle(paid, 0, '2026-11-20').status, 'paid');
 });
+
+test('receipt sums: credit shows only where it went towards the bill', () => {
+  const sums = (paid, credited) => gen.receiptSums({ invoice_total: 40000, credited, received: [{ date: '2026-11-01', amount: paid, method: 'Cash' }] });
+  assert.deepEqual([sums(36000, 4000).credited, sums(36000, 4000).balance], [4000, 0]);
+  assert.deepEqual([sums(40000, 8000).credited, sums(40000, 8000).balance], [0, 0]);
+  assert.deepEqual([sums(10000, 0).credited, sums(10000, 0).balance], [0, 30000]);
+});

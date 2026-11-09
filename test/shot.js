@@ -150,6 +150,18 @@ app.whenReady().then(async () => {
   await run('reload()');
   log.push('overpay ok: ' + over.ok + ' credit drafts: ' + await run(`S.history.filter((e) => e.kind === 'credit' && !e.pdf).map((e) => e.number + ' ' + e.total).join(', ')`)
     + ' status: ' + await run(`S.history.find((e) => e.id === ${JSON.stringify(old.entry.id)}).effective`));
+  // ---- receipt for the now-paid invoice ----
+  await run(`reload().then(() => go('detail', ${JSON.stringify(old.entry.id)}))`);
+  await sleep(600);
+  await shot('16-paid-make-receipt');
+  log.push('receipt button: ' + await run(`document.getElementById('receipt').textContent`));
+  await run(`document.getElementById('receipt').click()`);
+  await sleep(1500);
+  await shot('17-receipt');
+  log.push('receipt: ' + await run(`(() => { const e = S.history.find((x) => x.kind === 'receipt'); return e.number + ' ' + e.total + ' ' + e.effective; })()`));
+  await run(`reload().then(() => go('detail', ${JSON.stringify(old.entry.id)}))`);
+  await sleep(400);
+  log.push('receipt button after: ' + await run(`document.getElementById('receipt').textContent`));
   await run(`document.getElementById('nav-recurring').click()`);
   await sleep(500);
   await run(`document.querySelector('tr.pick[data-id]').click()`);

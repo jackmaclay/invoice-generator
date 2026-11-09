@@ -68,8 +68,29 @@ ${style === 'classic' ? `.work th, .work td { border: .6pt solid #111; padding: 
 .tt .due td { font-weight: 700; font-size: 11.5pt; ${PLAIN_STYLES.includes(style) ? '' : `color: #${accent};`} }
 .pay td { padding: 1px 0; vertical-align: top; } .pay td:first-child { font-weight: 700; width: 38%; }
 .thanks { margin-top: 9mm; }
+.paidnote { margin: 4mm 0 0; font-weight: 700; }
 .faint { color: #aaa; }
 `;
+
+const METHOD_KEYS = { 'Bank transfer': 'm_bank', Cash: 'm_cash', Card: 'm_card', Cheque: 'm_cheque', Other: 'm_other' };
+
+// A receipt's totals: what the invoice came to, any credit, the amount paid, then each payment by date.
+function receiptPart(data, t, ld, hours) {
+  const r = gen.receiptSums(data);
+  const row = (l, v, cls = '') => `<tr${cls ? ` class="${cls}"` : ''}><td>${esc(l)}</td><td>${esc(v)}</td></tr>`;
+  const sums = [
+    row(t('d_total_hours'), hours.toFixed(1)), row(t('d_invoice_total'), gen.money(r.total)),
+    r.credited ? row(t('d_credited'), `-${gen.money(r.credited)}`) : '',
+    row(t('d_receipt_total'), gen.money(r.paid), 'due'),
+    r.balance ? row(t('d_still_due'), gen.money(r.balance)) : '',
+  ].join('');
+  const when = (iso) => (iso ? ld(gen.longDate(new Date(`${iso}T12:00:00`))) : '');
+  const paid = r.received.map((p) => row([when(p.date), METHOD_KEYS[p.method] ? t(METHOD_KEYS[p.method]) : ''].filter(Boolean).join(' · '), gen.money(p.amount))).join('');
+  return `<table class="tt">${sums}</table>
+<h2>${t('d_payments')}</h2>
+<table class="pay">${paid}</table>
+<p class="paidnote">${esc(r.balance ? t('d_part_paid', { amount: gen.money(r.balance) }) : t('d_paid_full'))}</p>`;
+}
 
 function invoiceHTML(data, config = {}) {
   gen.setCurrency(config.CURRENCY);
@@ -107,13 +128,14 @@ function invoiceHTML(data, config = {}) {
 <tr><td>${L.number}</td><td>${data.number ? esc(data.number) : `<span class="faint">${L.blank}</span>`}</td></tr>
 <tr><td>${L.date}</td><td>${esc(ld(data.date))}</td></tr>${kind === 'quote' && gen.validUntil(data) ? `
 <tr><td>${t('d_valid')}</td><td>${esc(ld(gen.validUntil(data)))}</td></tr>` : ''}${kind === 'credit' && data.credit_for ? `
-<tr><td>${t('d_credit_for')}</td><td>${esc(data.credit_for)}</td></tr>` : ''}
+<tr><td>${t('d_credit_for')}</td><td>${esc(data.credit_for)}</td></tr>` : ''}${kind === 'receipt' && data.receipt_for ? `
+<tr><td>${t('d_receipt_for')}</td><td>${esc(data.receipt_for)}</td></tr>` : ''}
 <tr><td>${t('d_bill_to')}</td><td>${billTo.length ? billTo.map(esc).join('<br>') : `<span class="faint">${esc(t('d_ph_client'))}</span>`}</td></tr>
 ${hidden.includes('project') ? '' : `<tr><td>${t('d_project')}</td><td>${data.project ? esc(data.project) : `<span class="faint">${esc(t('d_ph_project'))}</span>`}</td></tr>`}
 </table>
 <h2>${t('d_work')}</h2>
 <table class="work"><thead><tr><th>${t('d_col_date')}</th><th>${t('d_col_desc')}</th><th class="n">${t('d_col_hours')}</th><th class="n">${t('d_col_rate')}</th><th class="n">${t('d_col_amount')}</th></tr></thead><tbody>${body}</tbody></table>
-<table class="tt"><tr><td>${t('d_total_hours')}</td><td>${hours.toFixed(1)}</td></tr><tr class="due"><td>${L.total}</td><td>${esc(gen.money(total))}</td></tr></table>
+${kind === 'receipt' ? receiptPart(data, t, ld, hours) : `<table class="tt"><tr><td>${t('d_total_hours')}</td><td>${hours.toFixed(1)}</td></tr><tr class="due"><td>${L.total}</td><td>${esc(gen.money(total))}</td></tr></table>`}
 ${kind === 'invoice' ? `<h2>${t('d_pay')}</h2>
 <table class="pay">${pay.map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table>` : ''}
 <div class="thanks">${esc(String(config.CLOSING_NOTE || '').trim() || t('d_thanks'))}<br>${esc(first)}</div>

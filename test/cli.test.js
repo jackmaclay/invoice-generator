@@ -199,3 +199,48 @@ test('create embeds the logo, follows the language and style, and accepts a hidd
   assert.match(seen[0], /Danke schön,/);
   assert.ok(!seen[0].includes('Projekt:'));
 });
+
+test('receipt: made from the payments on an invoice, updated in place, never counted as income', async () => {
+  const { run, ops } = setup();
+  const { invoiceHTML } = require('../src/invoice');
+  const inv = (await run(['create'], JSON.stringify(doc))).json.item;
+  const none = await run(['receipt', inv.id]);
+  assert.equal(none.code, 1);
+  assert.match(none.error, /No payments/);
+  await run(['pay', inv.id, '--amount', '100', '--date', '2026-11-04', '--method', 'Cash']);
+  const before = ops.summary('all');
+  const first = await run(['receipt', inv.id]);
+  assert.equal(first.code, 0);
+  assert.equal(first.json.item.kind, 'receipt');
+  assert.equal(first.json.item.number, 'RAL-2026-001');
+  assert.equal(first.json.item.total, '£100.00');
+  assert.match(first.json.email.text, /£159\.50 is still due on invoice AL-2026-001/);
+  assert.deepEqual(ops.summary('all'), before);
+  assert.equal(ops.show(inv.id).receipt, 'RAL-2026-001');
+
+  await run(['pay', inv.id, '--amount', '159.50']);
+  const again = await run(['receipt', inv.id]);
+  assert.equal(again.json.item.number, 'RAL-2026-001');
+  assert.equal(again.json.item.total, '£259.50');
+  assert.match(again.json.email.text, /Nothing more is owed/);
+  assert.doesNotMatch(again.json.email.text, /—/);
+  assert.equal(ops.list().items.filter((e) => e.kind === 'receipt').length, 1);
+  assert.equal(ops.show('RAL-2026-001').effective, 'receipt');
+
+  const data = ops.show('RAL-2026-001').data;
+  const html = invoiceHTML(data, values);
+  assert.match(html, /RECEIPT/);
+  assert.match(html, /Payments received/);
+  assert.match(html, /Paid in full/);
+  assert.match(html, /Receipt for invoice:.*AL-2026-001/s);
+  assert.doesNotMatch(html, /99887766/);
+  assert.match(invoiceHTML(data, { ...values, LANGUAGE: 'de' }), /QUITTUNG[\s\S]*Bar/);
+
+  const forged = await run(['create'], JSON.stringify({ ...doc, kind: 'receipt' }));
+  assert.equal(forged.code, 1);
+  assert.match(forged.error, /made from a paid invoice/);
+  await run(['remove', 'RAL-2026-001', '--yes']);
+  assert.equal(ops.show(inv.id).receipt, null);
+  await run(['void', inv.id, '--yes']);
+  assert.match((await run(['receipt', inv.id])).error, /made from invoices/);
+});

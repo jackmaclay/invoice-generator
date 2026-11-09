@@ -38,8 +38,18 @@ const present = (v) => v !== undefined && v !== null && String(v).trim() !== '';
 // A client can carry its own payment terms; the profile's terms are the fallback.
 const termsOf = (data, config) => (present(data.terms) ? String(data.terms) : String(config.PAYMENT_TERMS_DAYS || '')).trim();
 const QUOTE_VALID_DAYS = 30;
-const KINDS = ['invoice', 'quote', 'credit'];
-const kindWord = (kind) => ({ quote: 'Quote', credit: 'Credit note' }[kind] || 'Invoice');
+const KINDS = ['invoice', 'quote', 'credit', 'receipt'];
+const kindWord = (kind) => ({ quote: 'Quote', credit: 'Credit note', receipt: 'Receipt' }[kind] || 'Invoice');
+
+// A receipt carries a copy of its invoice's payments (data.received, whole pence) and what the invoice came to.
+function receiptSums(data) {
+  const received = Array.isArray(data.received) ? data.received : [];
+  const paid = received.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  const total = Number(data.invoice_total) || 0;
+  // Only the credit that went towards the bill shows; credit for an overpayment is owed back, not taken off.
+  const credited = Math.min(Number(data.credited) || 0, Math.max(0, total - paid));
+  return { received, paid, total, credited, balance: Math.max(0, total - paid - credited) };
+}
 
 function buildLines(lines) {
   const rows = [];
@@ -163,6 +173,18 @@ function buildEmail(data, total, config, sender) {
       badge: 'CREDIT NOTE', intro: `Please find credit note ${data.number}${forProject(data)} attached.`, rows,
       close: 'This reduces the amount you owe me.',
     };
+  } else if (kind === 'receipt') {
+    const r = receiptSums(data);
+    const last = r.received.map((p) => p.date).filter(Boolean).sort().pop();
+    const rows = [['Receipt', data.number]];
+    if (present(data.receipt_for)) rows.push(['For invoice', data.receipt_for]);
+    rows.push(...projectRow(data), ['Amount paid', money(r.paid)]);
+    if (last) rows.push(['Last payment', longDate(new Date(`${last}T12:00:00`))]);
+    if (r.balance) rows.push(['Still to pay', money(r.balance)]);
+    card = {
+      badge: 'RECEIPT', intro: `Thank you for your payment. Please find receipt ${data.number}${forProject(data)} attached.`, rows,
+      close: r.balance ? `The remaining ${money(r.balance)} is still due on invoice ${data.receipt_for}.` : 'Nothing more is owed on this invoice.',
+    };
   } else {
     const extras = Object.fromEntries(paymentExtras(data, config).map(([l, v]) => [l.replace(/:$/, ''), v]));
     const rows = [['Invoice', data.number], ...projectRow(data), ['Amount due', money(total)]];
@@ -206,5 +228,5 @@ function buildReminder(data, balance, config, sender, { level = 1, dueISO: due =
 module.exports = {
   FIELDS, setCurrency, money, longDate, slug, buildLines, nextNumber, generate, buildEmail,
   paymentExtras, outRoot, firstName, parseLongDate, dueISO, isoDate, buildReminder, REMINDER_DAYS, validUntil, termsOf,
-  KINDS, kindWord, QUOTE_VALID_DAYS,
+  KINDS, kindWord, QUOTE_VALID_DAYS, receiptSums,
 };
