@@ -432,3 +432,8 @@ test('credited: a credit note that covers the whole invoice reads Credited, not 
   assert.equal(effectiveStatus({ ...e, payments: [{ id: 'p', date: '2026-11-09', amount: 4000, method: 'Cash' }] }, '2026-11-09', 6000), 'paid');
   assert.equal(effectiveStatus(e, '2026-11-09', 4000), 'sent');
 });
+
+test('support link opens the revolut.me page', () => {
+  const { SUPPORT_URL } = require('../src/support');
+  assert.equal(SUPPORT_URL, 'https://revolut.me/jackmaclay');
+});
