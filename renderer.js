@@ -434,12 +434,20 @@ function viewDetail(entry) {
   const client = clientFor(entry.billTo);
   const tag = STATUS_TAG[status];
   $('#title').textContent = entry.number;
-  const segs = kind === 'invoice' ? ['draft', 'sent', 'paid'] : kind === 'quote' ? ['draft', 'sent'] : [];
-  const segment = segs.map((x) => `<button data-s="${x}" class="${(entry.status || 'draft') === x ? 'on' : ''}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('');
+  const hasPays = (entry.payments || []).length > 0;
+  const statusText = status === 'draft' ? 'Draft · not sent yet' : status === 'overdue' ? `Overdue · ${entry.overdueDays} day${entry.overdueDays === 1 ? '' : 's'}` : tag ? tag[0] : status === 'paid' ? 'Paid' : 'Sent';
+  let actions = '';
+  if (stored && !entry.voided && kind === 'quote' && !entry.convertedTo) actions = entry.status === 'sent' ? '<button class="btn wide" id="unsent">Unmark sent</button>' : '<button class="btn primary wide" id="mark">Mark sent</button>';
+  if (stored && !entry.voided && kind === 'invoice') {
+    if (status === 'draft') actions = '<button class="btn primary wide" id="mark">Mark sent</button>';
+    else if (status === 'paid') actions = hasPays ? '<button class="btn wide" id="undo">Undo last payment</button>' : '';
+    else if (!['void', 'credit', 'converted'].includes(status)) actions = `<button class="btn green${hasPays ? ' wide' : ''}" id="paidfull">Paid in full</button>${hasPays ? '' : '<button class="btn" id="unsent">Unmark sent</button>'}`;
+  }
   const part = kind === 'invoice' && entry.paid > 0 && status !== 'paid';
   const late = status === 'overdue';
   const info = (k, v, cls = '') => `<div class="info"><span>${k}</span><span class="${cls}">${v}</span></div>`;
   const rows = [
+    kind === 'invoice' || kind === 'quote' ? info('Status', `<b>${statusText}</b>`) : '',
     info('Client', esc(entry.billTo)),
     client && client.email ? info('Email', esc(client.email)) : '',
     info('Project', esc(entry.project)),
@@ -451,7 +459,7 @@ function viewDetail(entry) {
     entry.sentAt ? info('Sent', esc(longFromISO(entry.sentAt))) : '',
     kind === 'invoice' && entry.dueISO ? info('Due', `${esc(longFromISO(entry.dueISO))}${late ? ` · overdue ${entry.overdueDays} day${entry.overdueDays === 1 ? '' : 's'}` : ''}`, late ? 'od' : '') : '',
     kind === 'quote' && entry.date ? info('Valid until', esc(longFromISO(addDays(isoFromLong(entry.date), 30)))) : '',
-    entry.paidAt && status === 'paid' ? info('Paid', esc(longFromISO(entry.paidAt))) : '',
+    entry.paidAt && status === 'paid' ? info('Paid on', esc(longFromISO(entry.paidAt))) : '',
     kind === 'credit' && d.credit_for ? info('Credit for', esc(d.credit_for)) : '',
     entry.convertedTo ? info('Converted to', esc(entry.convertedTo)) : '',
     entry.voided ? info('Voided', esc(entry.voidedAt ? longFromISO(entry.voidedAt) : ''), 'od') : '',
@@ -468,7 +476,7 @@ function viewDetail(entry) {
   $('#view').innerHTML = `<div class="cols"><div>
     <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${KIND_WORD[kind].toUpperCase()}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ''}</h1>
     <div class="g">${rows}</div>
-    ${stored && segs.length && !entry.voided ? `<p class="cap">Status</p><div class="seg" id="seg">${segment}</div>` : ''}
+    ${actions ? `<div class="bar acts">${actions}</div>` : ''}
     ${showPay ? `<p class="cap">Payments</p><div class="g">${payRows}${payForm}</div>${canPay ? '<p class="note err perr" id="p-err" hidden></p>' : ''}` : ''}
     <div class="bar acts"><button class="btn primary wide" id="copy">Copy email</button></div><div class="bar tight acts">${hasFile ? '<button class="btn" id="pdf">Open PDF</button><button class="btn" id="rev">Show in Finder</button>' : ''}<button class="btn" id="edit">Edit</button><button class="btn" id="dup">Duplicate as new</button></div>
     ${stored && !entry.voided ? `<div class="bar tight acts">${kind === 'invoice' ? '<button class="btn" id="credit">Issue credit note</button><button class="btn" id="repeat">Repeat…</button>' : ''}${kind === 'quote' && !entry.convertedTo ? '<button class="btn" id="convert">Convert to invoice</button>' : ''}</div>` : ''}
@@ -502,8 +510,18 @@ function viewDetail(entry) {
     kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: d.number, dateISO: isoFromLong(d.date), creditFor: d.credit_for || '',
     lines: linesBack(d, kind === 'credit'),
   }, stored ? entry.id : null);
-  const seg = $('#seg');
-  if (seg) seg.querySelectorAll('button').forEach((b) => { b.onclick = async () => { await api.updateEntry(entry.id, { status: b.dataset.s }); await refreshHere(); }; });
+  const setStatus = (id, status) => { const b = $(id); if (b) b.onclick = async () => { await api.updateEntry(entry.id, { status }); await refreshHere(); }; };
+  setStatus('#mark', 'sent');
+  setStatus('#unsent', 'draft');
+  setStatus('#paidfull', 'paid');
+  if ($('#undo')) {
+    $('#undo').onclick = async () => {
+      const last = (entry.payments || [])[entry.payments.length - 1];
+      if (last && last.id !== 'legacy') await api.removePayment(entry.id, last.id);
+      else await api.updateEntry(entry.id, { status: 'sent' });
+      await refreshHere();
+    };
+  }
   if ($('#p-go')) {
     const payError = (text) => { $('#p-err').textContent = text; $('#p-err').hidden = false; shake($('#p-go')); shake($('#p-err')); };
     $('#p-go').onclick = async () => {

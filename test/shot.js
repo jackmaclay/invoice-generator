@@ -51,9 +51,16 @@ app.whenReady().then(async () => {
   log.push('after generate view title: ' + await run(`document.getElementById('title').textContent`));
   await shot('3-detail');
 
-  await run(`document.querySelector('#seg [data-s=sent]').click()`);
+  await shot('3b-detail-draft');
+  await run(`document.getElementById('mark').click()`);
   await sleep(800);
   await shot('4-detail-sent');
+  await run(`document.getElementById('paidfull').click()`);
+  await sleep(800);
+  await shot('4b-detail-paid');
+  await run(`document.getElementById('undo').click()`);
+  await sleep(800);
+  await shot('4c-detail-undone');
 
   await run(`document.getElementById('nav-settings').click()`);
   await shot('5-settings');
