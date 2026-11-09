@@ -3,7 +3,16 @@
 Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 
 - Icon: switch to the two-tone line-drawing coin in `build/icon-line.svg`, then `npm run icon`. Jack wants it later, not now.
-- Email: only Copy email exists. Talk through Gmail compose and Mail options and pick.
+- Email sending: scoped below (Send email). Copy email stays.
+
+## Send email (scoped 2026-11-09, building on `send-email` off `accounting-ui`)
+
+Free for every user, no server. Send button on invoices, overdue reminders, quotes, credit notes and receipts (receipts once `feat/receipts` is merged). Wording reuses `emailCard`; no em dashes.
+
+- Base, no account: open a ready draft in the default mail app (Settings dropdown to pick another). Apple Mail and Outlook get the PDF attached automatically; a browser client (Gmail web) gets To, subject and body filled and the PDF shown in Finder. On return to the app, ask "Did you send it?" (Yes marks sent).
+- Linked account, sends from inside the app and marks sent: Sign in with Google (Gmail API, `gmail.send`), Sign in with Microsoft (Graph `Mail.Send`), and SMTP with an app password (iCloud, Fastmail, others) with a short in-app guide. Tokens and passwords in the Keychain. Mail lands in the user's own Sent folder.
+- Needs Jack: a Google Cloud OAuth client and Azure app registration (free), a privacy policy page on jdmm.dev, and Google's verification review before public release (unverified apps show a warning and cap at 100 users).
+- Ruled out: per-user Resend keys (needs a domain, no Sent copy) and a hosted relay (costs money, deliverability).
 - Sidebar: floating panel now (options page 3B). Jack may switch to the icon rail (3C).
 - Data folder: history and clients are in `<Invoices>/_app-data`. Move to the app's own folder later via `dataDir()` in `main.js`.
 - Release v1.0.0: the Developer ID Application certificate is installed (team N3TQLP6JGY) and a notarised, stapled app was built once. Still to do: make a new app-specific password (Apple limited verification codes, try again later), revoke the old one, then in `/Users/jackm/Coding/Apps/Computer/invoice-release` run `npm run build` with `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_SPECIFIC_PASSWORD` exported. This rebuild adds a signed dmg and the bundle ID `dev.jdmm.invoice`. Check the app and the dmg with `spctl`, then tag `v1.0.0` and push `main` with the tag. Commits `a227348`, `18e3200` and `059ed29` on `main` are not pushed yet.
