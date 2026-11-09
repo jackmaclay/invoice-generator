@@ -20,7 +20,7 @@ const tail = (v) => (v ? '••••' + String(v).slice(-2) : '');
 const company = (billTo) => String(billTo).split(',').pop().trim();
 const pm = (pence) => (pence < 0 ? '-' : '') + gbp(Math.abs(pence) / 100);
 const KIND_WORD = { invoice: 'Invoice', quote: 'Quote', credit: 'Credit note' };
-const STATUS_TAG = { part: ['Part paid', 'blue'], void: ['Void', ''], credit: ['Credit', ''], converted: ['Converted', ''], overdue: ['Overdue', 'red'], paid: ['Paid', 'green'], sent: ['Sent', 'orange'] };
+const STATUS_TAG = { part: ['Part paid', 'blue'], void: ['Void', ''], credit: ['Credit', ''], converted: ['Converted', ''], overdue: ['Overdue', 'red'], paid: ['Paid', 'green'], credited: ['Credited', ''], sent: ['Sent', 'orange'] };
 const METHODS = ['Bank transfer', 'Cash', 'Card', 'Cheque', 'Other'];
 // A sheet in the macOS style: grey Cancel, red or blue action, optional tickbox. Enter picks the safe button for a destructive action.
 function confirmDialog({ title, text = '', confirm = 'OK', danger = false, checkbox = '' }) {
@@ -435,13 +435,13 @@ function viewDetail(entry) {
   const tag = STATUS_TAG[status];
   $('#title').textContent = entry.number;
   const hasPays = (entry.payments || []).length > 0;
-  const statusText = status === 'draft' ? 'Draft · not sent yet' : status === 'overdue' ? `Overdue · ${entry.overdueDays} day${entry.overdueDays === 1 ? '' : 's'}` : tag ? tag[0] : status === 'paid' ? 'Paid' : 'Sent';
+  const statusText = status === 'draft' ? 'Draft · not sent yet' : status === 'overdue' ? `Overdue · ${entry.overdueDays} day${entry.overdueDays === 1 ? '' : 's'}` : status === 'paid' && entry.overpaid > 0 ? `Paid · overpaid ${entry.overpaidText}` : tag ? tag[0] : status === 'paid' ? 'Paid' : 'Sent';
   let actions = '';
   if (stored && !entry.voided && kind === 'quote' && !entry.convertedTo) actions = entry.status === 'sent' ? '<button class="btn wide" id="unsent">Unmark sent</button>' : '<button class="btn primary wide" id="mark">Mark sent</button>';
   if (stored && !entry.voided && kind === 'invoice') {
     if (status === 'draft') actions = '<button class="btn primary wide" id="mark">Mark sent</button>';
     else if (status === 'paid') actions = hasPays ? '<button class="btn wide" id="undo">Undo last payment</button>' : '';
-    else if (!['void', 'credit', 'converted'].includes(status)) actions = `<button class="btn green${hasPays ? ' wide' : ''}" id="paidfull">Paid in full</button>${hasPays ? '' : '<button class="btn" id="unsent">Unmark sent</button>'}`;
+    else if (!['void', 'credit', 'credited', 'converted'].includes(status)) actions = `<button class="btn green${hasPays ? ' wide' : ''}" id="paidfull">Paid in full</button>${hasPays ? '' : '<button class="btn" id="unsent">Unmark sent</button>'}`;
   }
   const part = kind === 'invoice' && entry.paid > 0 && status !== 'paid';
   const late = status === 'overdue';

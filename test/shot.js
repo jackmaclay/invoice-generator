@@ -128,6 +128,15 @@ app.whenReady().then(async () => {
   await run('reload()');
   log.push('overpay ok: ' + over.ok + ' credit drafts: ' + await run(`S.history.filter((e) => e.kind === 'credit' && !e.pdf).map((e) => e.number + ' ' + e.total).join(', ')`)
     + ' status: ' + await run(`S.history.find((e) => e.id === ${JSON.stringify(old.entry.id)}).effective`));
+  await run(`go('detail', ${JSON.stringify(old.entry.id)})`);
+  await sleep(600);
+  await shot('16-overpaid-refunded');
+  await call(`api.addPayment(${JSON.stringify(old.entry.id)}, { amount: '10', date: '2026-11-05', method: 'Cash' }, { allowOver: true })`);
+  await run('reload()');
+  await run(`go('detail', ${JSON.stringify(old.entry.id)})`);
+  await sleep(600);
+  await shot('17-overpaid');
+  log.push('overpaid: ' + await run(`S.history.find((e) => e.id === ${JSON.stringify(old.entry.id)}).overpaidText`));
   await run(`document.getElementById('nav-recurring').click()`);
   await sleep(500);
   await run(`document.querySelector('tr.pick[data-id]').click()`);

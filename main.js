@@ -124,14 +124,16 @@ function decorate(items, all = items) {
   gen.setCurrency(config.CURRENCY);
   const today = todayISO();
   const credits = acc.creditsByNumber(all);
+  const refunds = acc.refundsByNumber(all);
   return items.map((e) => {
     const credited = credits.get(e.number) || 0;
     const effective = effectiveStatus(e, today, credited);
     const balance = acc.balancePence(e, credited);
+    const overpaid = acc.surplusPence(e, credited, refunds.get(e.number) || 0);
     const sent = (e.reminders || []).length;
     const remindOn = effective === 'overdue' && sent < gen.REMINDER_DAYS.length ? addDaysISO(e.dueISO, gen.REMINDER_DAYS[sent]) : '';
     return {
-      ...e, kind: acc.kindOf(e), effective, totalPence: acc.totalPence(e), paid: acc.paidPence(e), credited, balance,
+      ...e, kind: acc.kindOf(e), effective, totalPence: acc.totalPence(e), paid: acc.paidPence(e), credited, balance, overpaid, overpaidText: gen.money(overpaid),
       balanceText: gen.money(balance), paidText: gen.money(acc.paidPence(e)), creditedText: gen.money(credited),
       payments: acc.paymentsOf(e).map((p) => ({ ...p, text: gen.money(p.amount) })),
       overdueDays: effective === 'overdue' ? daysBetween(e.dueISO, today) : 0,
