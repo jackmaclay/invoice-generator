@@ -69,7 +69,7 @@ Built on branches in `.claude/worktrees/future-features`, not merged. Re-merged 
 
 Still to build (now unblocked, accounting is in `main`):
 
-- Receipts: a fourth document type, a receipt for a paid invoice.
-- Custom statuses: user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
+- Receipts: built 2026-11-09 on `feat/receipts`, stacked on `feat/cross-platform` (merging it brings in everything). Make receipt / Update receipt on an invoice with payments, receipt PDF in the invoice language, `receipt <id>` in the CLI, left out of income totals. 53 tests pass, screenshots checked in English and German. Unchecked by hand: Make receipt, Copy email and Open PDF in the running app.
+- Custom statuses (on hold until the Payments and status flow rethink): user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
