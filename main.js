@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, ClipboardItem, safeStorage, nativeTheme, dialog, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const gen = require('./src/generator');
@@ -16,6 +16,7 @@ const i18n = require('./src/i18n');
 const { watchForUpdate } = require('./src/updates');
 const { htmlToPdf } = require('./src/pdf');
 const { SUPPORT_URL } = require('./src/support');
+const { copyEmail } = require('./src/clipboard');
 
 if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_USERDATA);
 
@@ -268,8 +269,8 @@ function registerHandlers() {
     shell.showItemInFolder(p);
     return {};
   }));
-  ipcMain.handle('email:copy', guard('email:copy', ({ html, text }) => {
-    clipboard.write({ html, text });
+  ipcMain.handle('email:copy', guard('email:copy', async ({ html, text }) => {
+    await copyEmail({ html, text }, { clipboard, ClipboardItem });
     return {};
   }));
 }

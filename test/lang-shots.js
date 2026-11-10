@@ -114,6 +114,9 @@ app.whenReady().then(async () => {
   ids.void = await make('BS-2026-008'); await call(`api.voidEntry(${JSON.stringify(ids.void)}, true)`);
   ids.quote = (await call(`api.generate(${JSON.stringify({ ...doc('QBS-2026-001'), kind: 'quote' })})`)).entry.id;
   ids.receipt = (await call(`api.makeReceipt(${JSON.stringify(ids.paid)})`)).entry.id;
+  // A receipt that no longer matches its invoice: made after one payment, then another comes in.
+  ids.stale = (await call(`api.makeReceipt(${JSON.stringify(ids.part)})`)).entry.id;
+  await pay(ids.part, '30');
   await call(`api.saveClient('Sam Jones, Birch Studio', { email: 'sam@example.com', rate: '40', terms: '30' })`);
   await call(`api.addExpense({ date: '2026-11-02', category: 'Software', description: 'Design tool subscription', amount: '12.00', vat: '2.00' })`);
   await call(`api.addExpense({ date: '2026-10-15', category: 'Travel', description: 'Train to client', amount: '48.60', vat: '0' })`);
@@ -133,7 +136,10 @@ app.whenReady().then(async () => {
       fs.mkdirSync(dir, { recursive: true });
       n = 0;
       await run(`go('new')`); await shot('new-empty');
-      for (const s of ['draft', 'sent', 'part', 'overdue', 'paid', 'overpaid', 'credited', 'void', 'quote', 'credit', 'receipt']) await detail(s, ids[s]);
+      await click('[data-show=project] .tick'); await shot('new-project-off'); await click('[data-show=project] .tick');
+      for (const s of ['draft', 'sent', 'part', 'overdue', 'paid', 'overpaid', 'credited', 'void', 'quote', 'credit', 'receipt', 'stale']) await detail(s, ids[s]);
+      await run(`document.querySelector('#history .row .rp').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`); await sleep(500); await shot('tooltip');
+      await run(`document.body.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))`);
       await run(`go('detail', ${JSON.stringify(ids.part)})`); await click('#edit'); await shot('edit-form');
       await run(`go('detail', ${JSON.stringify(ids.sent)})`); await click('#credit'); await shot('credit-form');
       await run(`go('detail', ${JSON.stringify(ids.part)})`); await sleep(300);

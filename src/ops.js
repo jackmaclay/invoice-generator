@@ -11,6 +11,7 @@ const { advance, buildDraft, addDaysISO } = require('./recurring');
 const { CATEGORIES } = require('./expenses');
 const { translator } = require('./i18n');
 const logo = require('./logo');
+const { OPTIONAL_FIELDS } = require('./config');
 
 // Everything the app does with invoices, clients, payments and expenses, as plain functions that return data
 // and throw on bad input. The window (IPC in main.js) and the command line (src/cli.js) both call these, so
@@ -101,7 +102,12 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
 
   // Checks a document before it is saved. Returns what generate needs.
   function check(data, editId) {
-    const hidden = String(store.load().FORM_HIDE || '').split(',');
+    if (Array.isArray(data.hide)) data.hide = data.hide.join(',');
+    if (data.hide !== undefined && data.hide !== null && !gen.hiddenOf(data).every((k) => OPTIONAL_FIELDS.includes(k))) throw new Error('hide takes address and/or project');
+    const hidden = gen.hiddenOf(data, store.load());
+    // A hidden field is saved empty, so the PDF, the email and the history all agree.
+    if (hidden.includes('address')) data.bill_to_address = '';
+    if (hidden.includes('project')) data.project = '';
     for (const key of ['number', 'bill_to', 'project'].filter((k) => !hidden.includes(k))) {
       if (!String(data[key] || '').trim()) throw new Error(`${key.replace('_', ' ')} is required`);
     }
@@ -275,7 +281,7 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     const d = inv.data;
     const data = {
       kind: 'receipt', receipt_for: inv.number, number, date: isoToLong(today), bill_to: d.bill_to, bill_to_address: d.bill_to_address || '', project: d.project,
-      lines: d.lines.map((l) => ({ ...l })), received, invoice_total: acc.totalPence(inv), credited: creditedFor(inv.number),
+      ...(d.hide !== undefined ? { hide: d.hide } : {}), lines: d.lines.map((l) => ({ ...l })), received, invoice_total: acc.totalPence(inv), credited: creditedFor(inv.number),
       refunded: acc.refundsByNumber(all).get(inv.number) || 0,
     };
     if (old) data.editId = old.id;

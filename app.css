@@ -1,13 +1,13 @@
 :root {
   color-scheme: light dark;
-  --main:#FFFFFF; --ink:#1D1D1F; --mute:#6E6E73; --sep:rgba(0,0,0,.1); --group:rgba(0,0,0,.04); --hover:rgba(0,0,0,.06); --active:rgba(0,0,0,.1);
+  --sep-strong:rgba(0,0,0,.22); --tip-bg:#2C2C2E; --tip-ink:#F5F5F7; --main:#FFFFFF; --ink:#1D1D1F; --mute:#6E6E73; --sep:rgba(0,0,0,.1); --group:rgba(0,0,0,.04); --hover:rgba(0,0,0,.06); --active:rgba(0,0,0,.1);
   --side:rgba(255,255,255,.34); --accent:#007AFF; --red:#FF3B30; --orange:#FF9500; --green:#34C759; --field:rgba(0,0,0,.05);
   --r-win:16px; --r-group:10px; --r-ctl:7px;
   --win:#EDEDF0; --side-solid:#E4E4E8;
 }
 @media (prefers-color-scheme: dark) {
   :root { --win:#161618; --side-solid:#232326; }
-  :root { --main:#1E1E20; --ink:#F5F5F7; --mute:#98989D; --sep:rgba(255,255,255,.1); --group:rgba(255,255,255,.06); --hover:rgba(255,255,255,.07);
+  :root { --sep-strong:rgba(255,255,255,.24); --tip-bg:#F2F2F7; --tip-ink:#1D1D1F; --main:#1E1E20; --ink:#F5F5F7; --mute:#98989D; --sep:rgba(255,255,255,.1); --group:rgba(255,255,255,.06); --hover:rgba(255,255,255,.07);
     --active:rgba(255,255,255,.12); --side:rgba(30,30,32,.38); --accent:#0A84FF; --red:#FF453A; --orange:#FF9F0A; --green:#30D158; --field:rgba(255,255,255,.07); }
 }
 * { box-sizing:border-box; }
@@ -255,3 +255,22 @@ select.btn:focus-visible { box-shadow:0 0 0 2px color-mix(in srgb, var(--accent)
 .bar.acts .btn.primary { grid-column:auto; }
 .bar.acts .wide { grid-column:1 / -1; }
 .preview.full .pvx { margin-right:auto; }
+/* Per-document tick boxes on Address and Project: unticked leaves the field off this document. */
+.ticklbl { display:flex; align-items:center; gap:7px; }
+.fr input.tick { width:auto; margin:0; flex:none; accent-color:var(--accent); }
+.fr.off > textarea, .fr.off > input { opacity:.35; }
+/* Hover text (renderer.js, tooltips): shown after 300ms instead of the slow native title. */
+.tip { position:fixed; z-index:1000; max-width:280px; padding:4px 8px; border-radius:6px; font-size:12px; line-height:1.3;
+  background:var(--tip-bg); color:var(--tip-ink); box-shadow:0 2px 8px rgba(0,0,0,.18); pointer-events:none; opacity:0; transition:opacity .12s; -webkit-app-region:no-drag; }
+.tip.show { opacity:1; }
+/* Sidebar tree: receipts and credit notes under their invoice, joined by a curved line. */
+.row.child { position:relative; padding-left:28px; }
+.row.child::before { content:''; position:absolute; left:16px; top:-3px; height:calc(50% + 3px); width:7px; border-left:1.5px solid var(--sep-strong); border-bottom:1.5px solid var(--sep-strong); border-bottom-left-radius:6px; }
+.row.child:not(.last)::after { content:''; position:absolute; left:16px; top:50%; bottom:-3px; border-left:1.5px solid var(--sep-strong); }
+/* Back and forward in the top bar. */
+.top { position:relative; }
+.navbtns { position:absolute; left:10px; top:50%; transform:translateY(-50%); display:flex; gap:2px; -webkit-app-region:no-drag; }
+.navb { width:26px; height:24px; border-radius:6px; font-size:19px; line-height:1; color:var(--ink); font-weight:400; }
+.navb:hover:not(:disabled) { background:var(--hover); }
+.navb:disabled { opacity:.3; }
+.note.center { text-align:center; }

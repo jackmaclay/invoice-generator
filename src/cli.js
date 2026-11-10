@@ -45,7 +45,8 @@ const TOOLS = [
     props: {
       bill_to: str('Client, e.g. "Jane Smith, Acme Ltd" (name, then company)'), project: str('Project or description'), lines: LINES,
       kind: str('invoice (default), quote or credit'), number: str('Leave out to use the next free number'), date: str('YYYY-MM-DD, default today'),
-      bill_to_address: str('Defaults to the saved client address'), terms: str('Payment terms in days'), credit_for: str('Invoice number a credit note applies to'), dry_run: DRY,
+      bill_to_address: str('Defaults to the saved client address'), terms: str('Payment terms in days'), credit_for: str('Invoice number a credit note applies to'),
+      hide: str('Leave fields off this document only: address and/or project, comma-separated. Default: the Settings choice'), dry_run: DRY,
     },
     required: ['bill_to', 'lines'], body: 'spread', // ops.check asks for a project unless Settings hides that field
     run: async (a, { ops }) => {

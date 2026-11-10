@@ -38,6 +38,9 @@ const present = (v) => v !== undefined && v !== null && String(v).trim() !== '';
 // A client can carry its own payment terms; the profile's terms are the fallback.
 const termsOf = (data, config) => (present(data.terms) ? String(data.terms) : String(config.PAYMENT_TERMS_DAYS || '')).trim();
 const QUOTE_VALID_DAYS = 30;
+// Fields left off a document. Its own choice (data.hide, from the form's tick boxes) wins; documents made
+// before that existed follow the Settings default.
+const hiddenOf = (data, config = {}) => String(data && data.hide !== undefined && data.hide !== null ? data.hide : (config.FORM_HIDE || '')).split(',').map((k) => k.trim()).filter(Boolean);
 const KINDS = ['invoice', 'quote', 'credit', 'receipt'];
 const kindWord = (kind) => ({ quote: 'Quote', credit: 'Credit note', receipt: 'Receipt' }[kind] || 'Invoice');
 
@@ -231,5 +234,5 @@ function buildReminder(data, balance, config, sender, { level = 1, dueISO: due =
 module.exports = {
   FIELDS, setCurrency, money, longDate, slug, buildLines, nextNumber, generate, buildEmail,
   paymentExtras, outRoot, firstName, parseLongDate, dueISO, isoDate, buildReminder, REMINDER_DAYS, validUntil, termsOf,
-  KINDS, kindWord, QUOTE_VALID_DAYS, receiptSums,
+  KINDS, kindWord, QUOTE_VALID_DAYS, receiptSums, hiddenOf,
 };

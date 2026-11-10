@@ -81,7 +81,7 @@ const prefixFor = (kind, base) => (kind === 'quote' ? 'Q' : kind === 'credit' ? 
 const OS = api.platform === 'darwin' ? 'mac' : 'other';
 document.documentElement.dataset.os = OS;
 
-const FORM = { kind: 'invoice', fromQuote: null };
+const FORM = { kind: 'invoice', fromQuote: null, hide: new Set() };
 const S = { period: null, view: 'new', id: null, values: {}, keepHistory: true, history: [], clients: [], emails: {}, ephemeral: null, nextTouched: false };
 
 const GROUPS = [
@@ -125,8 +125,15 @@ function renderSide() {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(e);
   }
-  box.innerHTML = [...groups].map(([name, items]) => `<div class="group-h">${esc(name)}</div>` + items.map((e) =>
-    `<button class="row${S.view === 'detail' && S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}"><span class="rn${e.voided ? ' void' : ''}">${esc(e.number)}</span>`
+  // A receipt or credit note sits under the invoice it belongs to, joined by a small tree line.
+  const parentOf = (e) => (e.data && ((e.kind === 'receipt' && e.data.receipt_for) || (e.kind === 'credit' && e.data.credit_for))) || '';
+  const invoices = new Set(S.history.filter((e) => (e.kind || 'invoice') === 'invoice').map((e) => e.number));
+  const kids = new Map();
+  for (const e of S.history) { const p = parentOf(e); if (p && invoices.has(p)) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(e); } }
+  const nested = (e) => { const p = parentOf(e); return !!p && invoices.has(p); };
+  const withKids = (e) => [[e, '']].concat((kids.get(e.number) || []).map((k, i, all) => [k, i === all.length - 1 ? ' child last' : ' child']));
+  box.innerHTML = [...groups].filter(([, items]) => items.some((e) => !nested(e))).map(([name, items]) => `<div class="group-h">${esc(name)}</div>` + items.filter((e) => !nested(e)).flatMap(withKids).map(([e, cls]) =>
+    `<button class="row${cls}${S.view === 'detail' && S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}"><span class="rn${e.voided ? ' void' : ''}">${esc(e.number)}</span>`
     + `<span class="rp${e.voided ? ' void' : ''}" title="${esc(statusTip(e))}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
   box.querySelectorAll('.row').forEach((b) => { b.onclick = () => go('detail', b.dataset.id); });
 }
@@ -152,8 +159,38 @@ async function reload() {
   if (hist.ok) { S.history = hist.items; S.clients = hist.clients; }
 }
 
+// Back and forward through the pages and documents viewed, like a browser. A form opened from a document
+// (Edit, Duplicate, Issue credit note) is a detour: Back returns to the document it came from.
+const NAV = { stack: [], i: -1, stepping: false, inGo: false, detour: false };
+function paintNav() {
+  $('#nav-back').disabled = !(NAV.detour ? NAV.i >= 0 : NAV.i > 0);
+  $('#nav-fwd').disabled = NAV.detour || NAV.i >= NAV.stack.length - 1;
+  $('#nav-back').title = t('nav_back'); $('#nav-fwd').title = t('nav_fwd');
+}
+function step(dir) {
+  const target = NAV.detour && dir < 0 ? NAV.i : NAV.i + dir;
+  const to = NAV.stack[target];
+  if (!to) return;
+  NAV.i = target;
+  NAV.stepping = true;
+  try { go(to.view, to.id); } finally { NAV.stepping = false; }
+}
+$('#nav-back').onclick = () => step(-1);
+$('#nav-fwd').onclick = () => step(1);
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || !['[', ']'].includes(e.key)) return;
+  e.preventDefault();
+  step(e.key === '[' ? -1 : 1);
+});
+
 function go(view, id = null) {
   if (S.flush) { S.flush(); S.flush = null; }
+  if (!NAV.stepping) {
+    const here = NAV.stack[NAV.i];
+    if (!here || here.view !== view || here.id !== id) { NAV.stack = NAV.stack.slice(0, NAV.i + 1).concat({ view, id }).slice(-50); NAV.i = NAV.stack.length - 1; }
+  }
+  NAV.detour = false;
+  NAV.inGo = true;
   clearTimeout(PV.timer); PV.seq += 1; PV.zoom = 1;
   S.collect = null;
   S.view = view;
@@ -164,6 +201,8 @@ function go(view, id = null) {
   else if (view === 'reminder') viewReminder(id);
   else if (PAGES[view]) PAGES[view]();
   else viewDetail(find(id));
+  NAV.inGo = false;
+  paintNav();
 }
 
 // ---------- preview: the exact HTML the PDF is printed from ----------
@@ -340,7 +379,7 @@ function lineRow(v = {}, after = null) {
 function readForm() {
   return {
     number: $('#f-number').value.trim(), dateISO: $('#f-date').value, billTo: $('#f-bill').value.trim(),
-    address: hides('address') ? '' : $('#f-addr').value.trim(), project: $('#f-project').value.trim(),
+    address: $('#f-addr').value.trim(), project: $('#f-project').value.trim(), hide: [...FORM.hide].sort().join(','),
     kind: FORM.kind, creditFor: ($('#f-credit') || { value: '' }).value.trim(),
     lines: [...$('#lines').children].map((r) => {
       const g = (k) => r.querySelector(`[data-k=${k}]`).value.trim();
@@ -355,7 +394,7 @@ function saveDraft(f) {
   try {
     const empty = !f.billTo && !f.address && !f.project && f.lines.every((l) => !l.description && !l.hours);
     if (empty) localStorage.removeItem(DRAFT_KEY);
-    else localStorage.setItem(DRAFT_KEY, JSON.stringify({ kind: f.kind, creditFor: f.creditFor, number: f.number, date: f.dateISO, billTo: f.billTo, address: f.address, project: f.project, lines: f.lines.map((l) => ({ date: l.iso, description: l.description, hours: l.hours, rate: l.rate })) }));
+    else localStorage.setItem(DRAFT_KEY, JSON.stringify({ kind: f.kind, hide: f.hide, creditFor: f.creditFor, number: f.number, date: f.dateISO, billTo: f.billTo, address: f.address, project: f.project, lines: f.lines.map((l) => ({ date: l.iso, description: l.description, hours: l.hours, rate: l.rate })) }));
   } catch (e) { console.warn(`draft not saved: ${e.message}`); }
 }
 function loadDraft() {
@@ -371,7 +410,9 @@ function bodyFrom(f) {
   // A credit note is typed with positive numbers and stored as a negative amount.
   const rateOf = (r) => (credit && r !== '' && Number.isFinite(parseFloat(r)) ? String(-Math.abs(parseFloat(r))) : r);
   const body = {
-    kind: f.kind, number: f.number, date: f.dateISO ? longFromISO(f.dateISO) : '', bill_to: f.billTo, bill_to_address: f.address, project: f.project,
+    kind: f.kind, number: f.number, date: f.dateISO ? longFromISO(f.dateISO) : '', bill_to: f.billTo, hide: f.hide,
+    // An unticked field keeps its text in the form (so ticking it again brings it back) but is not sent.
+    bill_to_address: FORM.hide.has('address') ? '' : f.address, project: FORM.hide.has('project') ? '' : f.project,
     lines: f.lines.filter((l) => l.description || l.hours).map(({ date, description, hours, rate }) => ({ date, description, hours, rate: rateOf(rate) })),
   };
   if (credit && f.creditFor) body.credit_for = f.creditFor;
@@ -416,17 +457,21 @@ async function suggestNumber() {
 
 function viewNew(prefill = null, editId = null) {
   S.editId = editId;
+  if (!NAV.inGo) { NAV.detour = true; paintNav(); }
   const draft = prefill ? null : loadDraft();
   FORM.kind = (prefill && prefill.kind) || (draft && draft.kind) || 'invoice';
   FORM.fromQuote = (prefill && prefill.fromQuote) || null;
+  // Address and project can be left off this document only; the Settings switch is the starting point.
+  const own = (prefill && prefill.hide !== undefined && prefill.hide !== null) ? prefill.hide : draft && typeof draft.hide === 'string' ? draft.hide : null;
+  FORM.hide = new Set(String(own !== null ? own : (S.values.FORM_HIDE || '')).split(',').filter(Boolean));
   const titleNow = () => { $('#title').textContent = t(`title_${editId ? 'edit' : 'new'}_${FORM.kind}`); };
   S.nextTouched = !!((prefill && prefill.number) || (draft && draft.number));
   $('#view').innerHTML = `<div class="cols"><div class="form">
     <p class="cap">${t('client')}</p><div class="g">
       <div class="fr"><label>${t('name')}</label><input id="f-name" placeholder="${esc(t('name_ph'))}" autocomplete="off"><div class="suggest" id="f-sug" hidden></div></div>
       <div class="fr"><label>${t('company')}</label><input id="f-co" placeholder="${esc(t('company_ph'))}" autocomplete="off"><input id="f-bill" type="hidden"></div>
-      <div class="fr"><label>${t('address')}</label><textarea id="f-addr" placeholder="${esc(t('optional'))}"></textarea></div>
-      <div class="fr"><label>${t('project')}</label><input id="f-project" placeholder="${esc(t('project_ph'))}"></div></div>
+      <div class="fr" data-show="address"><label class="ticklbl"><input type="checkbox" class="tick" title="${esc(t('tick_show'))}" aria-label="${esc(t('tick_show'))}">${t('address')}</label><textarea id="f-addr" placeholder="${esc(t('optional'))}"></textarea></div>
+      <div class="fr" data-show="project"><label class="ticklbl"><input type="checkbox" class="tick" title="${esc(t('tick_show'))}" aria-label="${esc(t('tick_show'))}">${t('project')}</label><input id="f-project" placeholder="${esc(t('project_ph'))}"></div></div>
     <p class="cap">${t('g_document')}</p><div class="g">
       <div class="fr"><label>${t('type')}</label><select id="f-kind">${['invoice', 'quote', 'credit'].map((k) => `<option value="${k}">${kindWord(k)}</option>`).join('')}</select></div>
       <div class="fr" id="f-credit-row" hidden><label>${t('credit_for_invoice')}</label><input id="f-credit" list="invnums" placeholder="${esc(t('optional'))}" autocomplete="off"></div>
@@ -440,8 +485,16 @@ function viewNew(prefill = null, editId = null) {
   </div><div class="preview" id="preview"></div></div>
   <datalist id="invnums">${S.history.filter((e) => (e.kind || 'invoice') === 'invoice').map((e) => `<option value="${esc(e.number)}">`).join('')}</datalist>
   <datalist id="clients">${S.clients.map((c) => `<option value="${esc(c.billTo)}">`).join('')}</datalist>`;
-  $('#f-addr').closest('.fr').hidden = hides('address');
-  $('#f-project').closest('.fr').hidden = hides('project');
+  const paintShow = () => document.querySelectorAll('[data-show]').forEach((row) => {
+    const on = !FORM.hide.has(row.dataset.show);
+    row.querySelector('.tick').checked = on;
+    row.classList.toggle('off', !on);
+    row.querySelector('textarea, input:not(.tick)').disabled = !on;
+  });
+  document.querySelectorAll('[data-show] .tick').forEach((box) => {
+    box.onchange = () => { const k = box.closest('[data-show]').dataset.show; if (box.checked) FORM.hide.delete(k); else FORM.hide.add(k); paintShow(); refresh(); };
+  });
+  paintShow();
   $('#f-date').value = today();
   const paintKind = () => {
     $('#f-kind').value = FORM.kind;
@@ -542,7 +595,9 @@ function viewDetail(entry) {
   const invoiceOf = kind === 'receipt' ? S.history.find((e) => (e.kind || 'invoice') === 'invoice' && e.number === d.receipt_for) : null;
   const stale = (r, inv) => !!(r && inv && inv.receipt === r.number && inv.paid !== r.totalPence);
   const canReceipt = kind === 'invoice' && stored && !entry.voided && entry.paid > 0;
-  const receiptBtn = !canReceipt ? '' : !receiptOf ? 'make_receipt' : stale(receiptOf, entry) ? 'update_receipt' : 'open_receipt';
+  // The receipt page can remake itself from its invoice, as long as the invoice still stands.
+  const canRemake = kind === 'receipt' && stored && !entry.voided && invoiceOf && !invoiceOf.voided && invoiceOf.paid > 0 && invoiceOf.receipt === entry.number;
+  const receiptBtn = canRemake ? 'update_receipt' : !canReceipt ? '' : !receiptOf ? 'make_receipt' : stale(receiptOf, entry) ? 'update_receipt' : 'open_receipt';
   const info = (k, v, cls = '') => `<div class="info"><span>${k}</span><span class="${cls}">${v}</span></div>`;
   const rows = [
     kind === 'invoice' || kind === 'quote' ? info(t('status'), `<b>${esc(statusText)}</b>`) : '',
@@ -584,7 +639,7 @@ function viewDetail(entry) {
       <div class="fr"><label>${t('repeat_lbl')}</label><select id="r-every"><option value="monthly">${t('every_month')}</option><option value="weekly">${t('every_week')}</option></select></div>
       <div class="fr"><label>${t('next_draft')}</label><input id="r-start" type="date"></div>
       <div class="fr"><label></label><button class="btn primary" id="r-go">${t('start_repeating')}</button></div></div>
-    ${stale(entry, invoiceOf) ? `<p class="note">${t('receipt_stale')}</p>` : ''}
+    ${stale(entry, invoiceOf) ? `<p class="note err center">${t('receipt_stale')}</p>` : ''}
     <div class="bar"><span class="note" id="msg"></span></div>
     ${stored ? `<div class="bar acts"><button class="btn" id="void">${entry.voided ? t('restore') : t('void')}</button><button class="btn danger" id="del">${t('delete')}</button></div>` : ''}
   </div><div class="preview" id="preview"></div></div>`;
@@ -605,10 +660,10 @@ function viewDetail(entry) {
     msg.textContent = r.ok ? `${t('copied_subject', { subject: email.subject })}${client && client.email ? t('copied_to', { to: client.email }) : ''}` : r.error;
   };
   if ($('#dup')) $('#dup').onclick = () => viewNew({
-    kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '', creditFor: d.credit_for || '', lines: linesBack(d, kind === 'credit'),
+    kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: '', creditFor: d.credit_for || '', lines: linesBack(d, kind === 'credit'),
   });
   if ($('#edit')) $('#edit').onclick = () => viewNew({
-    kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: d.number, dateISO: isoFromLong(d.date), creditFor: d.credit_for || '',
+    kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: d.number, dateISO: isoFromLong(d.date), creditFor: d.credit_for || '',
     lines: linesBack(d, kind === 'credit'),
   }, stored ? entry.id : null);
   const setStatus = (id, status) => { const b = $(id); if (b) b.onclick = async () => { await api.updateEntry(entry.id, { status }); await refreshHere(); }; };
@@ -649,17 +704,17 @@ function viewDetail(entry) {
   if ($('#receipt')) {
     $('#receipt').onclick = async () => {
       if (receiptBtn === 'open_receipt') { go('detail', receiptOf.id); return; }
-      const r = await api.makeReceipt(entry.id);
+      const r = await api.makeReceipt(kind === 'receipt' ? invoiceOf.id : entry.id);
       if (!r.ok) { fail(r.error); return; }
       S.emails[r.entry.id] = r.email;
       await reload(); renderSide(); go('detail', r.entry.id);
     };
   }
   if ($('#credit')) $('#credit').onclick = () => viewNew({
-    kind: 'credit', billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '', creditFor: entry.number, lines: linesBack(d, true),
+    kind: 'credit', billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: '', creditFor: entry.number, lines: linesBack(d, true),
   });
   if ($('#convert')) $('#convert').onclick = () => viewNew({
-    kind: 'invoice', fromQuote: entry.id, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '', lines: linesBack(d),
+    kind: 'invoice', fromQuote: entry.id, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: '', lines: linesBack(d),
   });
   if ($('#repeat')) {
     $('#repeat').onclick = () => {
@@ -1026,7 +1081,9 @@ function viewSettings() {
   $('#font').value = S.values.FONT || '';
   $('#font').onchange = settingsPreview;
   $('#accent').querySelectorAll('button').forEach((b) => { b.onclick = () => { accent = b.dataset.a; paint(); settingsPreview(); S.queueSave(0); }; });
-  $('#view').addEventListener('input', () => { settingsPreview(); S.queueSave(600); });
+  // On the page's own root, which goes when the page does: a listener on #view would outlive Settings and
+  // fire the Settings preview and save on every keystroke in the invoice form.
+  $('#view').firstElementChild.addEventListener('input', () => { settingsPreview(); S.queueSave(600); });
   const msg = $('#msg');
   const clear = $('#clear');
   clear.onclick = async () => {
@@ -1066,6 +1123,35 @@ function viewSettings() {
   S.values = { ...S.values };
   settingsPreview();
 }
+
+// ---------- tooltips ----------
+// The native title tooltip waits over a second and can't be sped up, so hover text shows in our own bubble
+// after 300ms. Any element with a title takes part: the title moves to data-tip on first hover (which stops
+// the native one) and is read again whenever code sets a new title.
+const TIP = { el: null, timer: null, on: null };
+function hideTip() { clearTimeout(TIP.timer); TIP.on = null; if (TIP.el) TIP.el.classList.remove('show'); }
+document.addEventListener('mouseover', (e) => {
+  const host = e.target.closest && e.target.closest('[title], [data-tip]');
+  if (host === TIP.on) return;
+  hideTip();
+  if (!host) return;
+  if (host.hasAttribute('title')) { host.dataset.tip = host.getAttribute('title'); host.removeAttribute('title'); }
+  if (!host.dataset.tip) return;
+  TIP.on = host;
+  TIP.timer = setTimeout(() => {
+    if (TIP.on !== host || !host.isConnected) return;
+    if (!TIP.el) { TIP.el = document.createElement('div'); TIP.el.className = 'tip'; TIP.el.setAttribute('role', 'tooltip'); document.body.appendChild(TIP.el); }
+    TIP.el.textContent = host.dataset.tip;
+    const r = host.getBoundingClientRect();
+    const w = TIP.el.offsetWidth;
+    const h = TIP.el.offsetHeight;
+    const below = r.bottom + 6 + h < window.innerHeight;
+    TIP.el.style.left = `${Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2))}px`;
+    TIP.el.style.top = `${below ? r.bottom + 6 : r.top - h - 6}px`;
+    TIP.el.classList.add('show');
+  }, 300);
+});
+for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, hideTip, true);
 
 // ---------- changes made outside the window (the command line) ----------
 let externalBusy = false;

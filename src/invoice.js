@@ -100,7 +100,7 @@ function invoiceHTML(data, config = {}) {
   const t = translator(config.LANGUAGE);
   const ld = (text) => localLong(text, config.LANGUAGE);
   const L = { title: t(`d_${kind}`), number: t(`d_${kind}_number`), date: t(`d_${kind}_date`), total: t(`d_${kind}_total`), blank: t(`d_${kind}_blank`) };
-  const hidden = String(config.FORM_HIDE || '').split(',');
+  const hidden = gen.hiddenOf(data, config);
   const style = STYLES.includes(config.STYLE) ? config.STYLE : 'classic';
   const size = TEXT_SIZES.includes(config.TEXT_SIZE) ? config.TEXT_SIZE : 'medium';
   const accent = (ACCENTS.find((a) => a.hex === config.ACCENT) || ACCENTS[0]).hex;
@@ -111,7 +111,7 @@ function invoiceHTML(data, config = {}) {
     [config.EMAIL, config.PHONE].filter(Boolean).join(' · '),
     config.VAT_NUMBER ? `${t('d_vat')} ${config.VAT_NUMBER}` : config.VAT_NOTE,
   ].flatMap(lines);
-  const billTo = [data.bill_to, ...lines(data.bill_to_address)].filter(Boolean);
+  const billTo = [data.bill_to, ...(hidden.includes('address') ? [] : lines(data.bill_to_address))].filter(Boolean);
   const extras = gen.paymentExtras({ number: data.number || '', date: data.date || '', terms: data.terms }, config);
   // paymentExtras speaks English; the label and the "(14 days)" tail are translated here.
   const dueText = (v) => { const m = /^(.*) \((\d+) days?\)$/.exec(v); return m ? `${ld(m[1])} (${m[2] === '1' ? t('d_day') : t('d_days', { n: m[2] })})` : v; };

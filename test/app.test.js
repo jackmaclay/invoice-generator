@@ -541,3 +541,11 @@ test('languages: every key the window asks for exists in English', () => {
   const known = Object.keys(DICTS.en);
   assert.deepEqual([...keys].filter((k) => !(k in DICTS.en) && !known.some((x) => x.startsWith(k))), []);
 });
+
+test('copy email: one clipboard item with the HTML card and the plain text', async () => {
+  const { copyEmail } = require('../src/clipboard');
+  let written;
+  class Item { constructor(parts) { this.parts = parts; } }
+  await copyEmail({ html: '<b>Hi</b>', text: 'Hi' }, { clipboard: { write: async (items) => { written = items; } }, ClipboardItem: Item });
+  assert.deepEqual(written.map((x) => x.parts), [{ 'text/html': '<b>Hi</b>', 'text/plain': 'Hi' }]);
+});

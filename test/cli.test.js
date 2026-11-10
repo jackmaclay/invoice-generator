@@ -244,3 +244,21 @@ test('receipt: made from the payments on an invoice, updated in place, never cou
   await run(['void', inv.id, '--yes']);
   assert.match((await run(['receipt', inv.id])).error, /made from invoices/);
 });
+
+test('hide: a document can leave address or project off by itself, and the Settings default still applies to the rest', async () => {
+  const { run, ops } = setup();
+  const { invoiceHTML } = require('../src/invoice');
+  const made = await run(['create'], JSON.stringify({ ...doc, bill_to_address: '9 Side Road', hide: 'project,address' }));
+  assert.equal(made.code, 0);
+  const d = ops.show(made.json.item.id).data;
+  assert.equal(d.hide, 'project,address');
+  assert.equal(d.project, '');
+  assert.equal(d.bill_to_address, '');
+  assert.doesNotMatch(made.json.email.text, /Site build/);
+  const html = invoiceHTML({ ...d, project: 'Site build', bill_to_address: '9 Side Road' }, values);
+  assert.doesNotMatch(html, /Site build|9 Side Road/);
+  // No hide of its own: the Settings switch decides, and an address is left off when it is switched off.
+  assert.doesNotMatch(invoiceHTML({ ...doc, bill_to_address: '9 Side Road' }, { ...values, FORM_HIDE: 'address' }), /9 Side Road/);
+  assert.match(invoiceHTML({ ...doc, bill_to_address: '9 Side Road', hide: '' }, { ...values, FORM_HIDE: 'address' }), /9 Side Road/);
+  assert.match((await run(['create'], JSON.stringify({ ...doc, hide: 'phone' }))).error, /hide takes address/);
+});
