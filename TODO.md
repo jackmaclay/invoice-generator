@@ -84,6 +84,8 @@ Built on branches in `.claude/worktrees/future-features`, not merged. Re-merged 
 Still to build (now unblocked, accounting is in `main`):
 
 - Receipts: built 2026-11-09 on `feat/receipts`, stacked on `feat/cross-platform` (merging it brings in everything). Make receipt / Update receipt on an invoice with payments, receipt PDF in the invoice language, `receipt <id>` in the CLI, left out of income totals. 53 tests pass, screenshots checked in English and German. Unchecked by hand: Make receipt, Copy email and Open PDF in the running app.
+  - 2026-11-10 review fixes on `feat/receipts` (6e9add7): Copy email, live preview after visiting Settings, client address in the Settings preview, per-document Address/Project tick boxes, 300ms tooltips, receipts and credit notes nested under their invoice, back/forward (Cmd+[ / Cmd+]), Update receipt on the receipt page. Language sweep (`test/lang-shots.js`) passes in en/es/fr/de.
+- [ ] Copy email is broken in the released 1.1.0 on `main`: Electron 45's `clipboard.write` takes ClipboardItems now, so nothing is copied. Fixed on `feat/receipts` (`src/clipboard.js`); needs a hotfix on `main` or the merge.
 - Custom statuses (on hold until the Payments and status flow rethink): user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
