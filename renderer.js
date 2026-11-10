@@ -49,12 +49,12 @@ function statusTip(e) {
   return t('tip_draft');
 }
 // A sheet in the macOS style: grey Cancel, red or blue action, optional tickbox. Enter picks the safe button for a destructive action.
-function confirmDialog({ title, text = '', confirm = t('ok'), danger = false, checkbox = '' }) {
+function confirmDialog({ title, text = '', confirm = t('ok'), cancel = t('cancel'), danger = false, checkbox = '' }) {
   return new Promise((resolve) => {
     const box = $('#modal');
     box.innerHTML = `<div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="m-title"><h2 id="m-title">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
       ${checkbox ? `<label class="chk"><input type="checkbox" id="m-chk"><span>${esc(checkbox)}</span></label>` : ''}
-      <div class="actions"><button class="btn" id="m-cancel">${t('cancel')}</button><button class="btn ${danger ? 'red' : 'primary'}" id="m-ok">${esc(confirm)}</button></div></div>`;
+      <div class="actions"><button class="btn" id="m-cancel">${esc(cancel)}</button><button class="btn ${danger ? 'red' : 'primary'}" id="m-ok">${esc(confirm)}</button></div></div>`;
     box.hidden = false;
     const finish = (ok) => {
       const checked = !!($('#m-chk') && $('#m-chk').checked);
@@ -738,7 +738,7 @@ function viewDetail(entry) {
     v.onclick = async () => {
       if (entry.voided) { await api.voidEntry(entry.id, false); await refreshHere(); return; }
       const c = await confirmDialog({
-        title: t('void_title', { number: entry.number }), text: t('void_text'), confirm: t('void'), danger: true,
+        title: t('void_title', { number: entry.number }), text: t('void_text'), confirm: t('void'), cancel: t('void_cancel'), danger: true,
       });
       if (!c.ok) return;
       await api.voidEntry(entry.id, true); await refreshHere();
