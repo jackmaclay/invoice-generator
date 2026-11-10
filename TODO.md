@@ -94,7 +94,9 @@ Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links,
 
 QuickBooks Online plus Intuit's Claude connector (launched 2026-04-23, US only, needs a paid subscription). This app already has the same idea built in: `src/mcp.js` serves 28 tools over stdio.
 
-Zero cost, building on `qb-gaps` (off `feat/receipts`), in this order:
+All ten built on branch `claude/qb-gaps-26e9e3` (off `feat/receipts`, 2026-11-10), one commit per feature (2-4 and 7-8 share commits), with tests and screenshots. Waiting for Jack's click-through and merge. Each feature has CLI/MCP tools. Receipt scanning works free through a JXA script calling Vision; no Swift helper needed. Follow-ups: add the 2027/28 tax row each April in `src/tax.js`.
+
+Scope as planned:
 1. Claude connector setup: "Connect to Claude" in Settings that installs the MCP server in Claude Desktop (a `.mcpb` bundle or a written config entry), plus a short guide. Add tools for whatever below lands.
 2. Products and services: saved line items with description, unit and rate; pick from a list on the form.
 3. Discounts and deposits: a percentage or fixed discount line, and a deposit request that shows "deposit due" and counts towards the balance.
