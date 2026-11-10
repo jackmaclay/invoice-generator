@@ -106,4 +106,4 @@ Zero cost, building on `qb-gaps` (off `feat/receipts`), in this order:
 9. Bank statement import: a CSV from any bank, matched against open invoices and expenses so you can confirm payments.
 10. Receipt scanning: read the date, total and merchant from a receipt photo with macOS Vision (on-device, free) to pre-fill an expense.
 
-Later or not zero cost: bank feeds (Open Banking providers charge), card payments (processor fees), MTD VAT and Income Tax submission (HMRC software recognition), payroll, inventory, bills and payables, multi-user.
+Later or not zero cost: see `docs/paid-features-and-self-hosting.md` (bank feeds, card payments, client portal, MTD, payroll, multi-user via an optional self-hosted team server).
