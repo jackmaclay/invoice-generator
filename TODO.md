@@ -89,3 +89,21 @@ Still to build (now unblocked, accounting is in `main`):
 - Custom statuses (on hold until the Payments and status flow rethink): user-defined invoice statuses next to draft, sent, paid, overdue, part paid and void.
 
 Not planned: VAT returns (Making Tax Digital), bank feeds, online payment links, payroll, multiple users.
+
+## QuickBooks gaps (checked 2026-11-10)
+
+QuickBooks Online plus Intuit's Claude connector (launched 2026-04-23, US only, needs a paid subscription). This app already has the same idea built in: `src/mcp.js` serves 28 tools over stdio.
+
+Zero cost, building on `qb-gaps` (off `feat/receipts`), in this order:
+1. Claude connector setup: "Connect to Claude" in Settings that installs the MCP server in Claude Desktop (a `.mcpb` bundle or a written config entry), plus a short guide. Add tools for whatever below lands.
+2. Products and services: saved line items with description, unit and rate; pick from a list on the form.
+3. Discounts and deposits: a percentage or fixed discount line, and a deposit request that shows "deposit due" and counts towards the balance.
+4. Customer statements: a PDF per client listing open and paid invoices, credits and the balance.
+5. Reports: profit and loss for any date range, aged receivables (0-30, 31-60, 61-90, 90+), income by client, all with CSV export.
+6. Mileage: log trips, priced at HMRC 45p a mile for the first 10,000 then 25p, counted as expenses.
+7. Time tracking: a start/stop timer per client and project, turned into invoice lines.
+8. Self Assessment estimate: income tax and Class 4 NI from the tax year's profit. Rates go in one table, and it's labelled as an estimate.
+9. Bank statement import: a CSV from any bank, matched against open invoices and expenses so you can confirm payments.
+10. Receipt scanning: read the date, total and merchant from a receipt photo with macOS Vision (on-device, free) to pre-fill an expense.
+
+Later or not zero cost: bank feeds (Open Banking providers charge), card payments (processor fees), MTD VAT and Income Tax submission (HMRC software recognition), payroll, inventory, bills and payables, multi-user.
