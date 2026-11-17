@@ -10,7 +10,7 @@ Mac invoice app (Electron). See `README.md` for usage and data locations.
 - `src/invoice.js` is the invoice layout (HTML). The preview iframe and the PDF both come from it.
 - Design: floating glass sidebar, form plus live invoice preview, grouped settings rows, system blue accent, macOS radii. Choices were made from `mockups/options.html`.
 - Signing: Jack has an Apple Developer account. Use `npm run build`; see the Signing section of the README.
-- `build/icon.svg` is the current icon. `build/icon-line.svg` is the two-tone line drawing Jack wants to switch to later.
+- Icon: `build/icon.png` (pixel-art coin from `build/icon-coin.png` on a dark macOS tile). `npm run icon` builds `build/icon.icns` from it. `build/icon.svg` and `build/icon-line.svg` are older options.
 - Logging: `src/log.js` (size-capped, rolls over). Log events and error messages only, never invoice or profile values. IPC handlers go through `guard(name, fn)`, which logs failures.
 - Currency: `CURRENCY` setting; `gen.setCurrency()` must run before anything calls `money()`. The renderer reads symbols from `config:get`.
 - UI-only changes ship with `npm run hotfix` (see README). main.js, preload.js and src/ changes need `npm run build`.
