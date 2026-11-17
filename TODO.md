@@ -3,6 +3,7 @@
 Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 
 - Icon: pixel-art pound coin on `feat/receipts` (c7779f3); ships with the next build.
+- Re-check fixes on `feat/receipts` (831ddc8, 2026-11-17): Copy email is now a short letter (Dear name, one line, Best, name) in the document language; on a Mac the PDF goes on the clipboard with it (Mail paste not yet tried). Receipts are flagged out of date on any payment change (red ! in sidebar and amount row, note and Update receipt on the receipt page). Send-email branch picks up the wording via `buildEmail`/`buildReminder`.
 - Email sending: built on `claude/send-email-024ed4` (commit 734fa53, off `accounting-ui`), not merged. See Send email.
 
 ## Send email (built 2026-11-09 on `claude/send-email-024ed4`, commit 734fa53, not merged)
@@ -12,7 +13,7 @@ Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 - Jack to do: Google Cloud OAuth client and Azure app registration, privacy page on jdmm.dev, Google verification. Steps in `docs/email-setup.md` on the branch. Then put the IDs in `OAUTH_IDS` in `src/oauth.js`.
 - Receipts: add the kind to `gen.KINDS` and `buildEmail` once `feat/receipts` merges; Send then works for them.
 
-Free for every user, no server. Send button on invoices, overdue reminders, quotes, credit notes and receipts (receipts once `feat/receipts` is merged). Wording reuses `emailCard`; no em dashes.
+Free for every user, no server. Send button on invoices, overdue reminders, quotes, credit notes and receipts (receipts once `feat/receipts` is merged). Wording reuses `buildEmail`/`buildReminder` (plain letter since 831ddc8); no em dashes.
 
 - Base, no account: open a ready draft in the default mail app (Settings dropdown to pick another). Apple Mail and Outlook get the PDF attached automatically; a browser client (Gmail web) gets To, subject and body filled and the PDF shown in Finder. On return to the app, ask "Did you send it?" (Yes marks sent).
 - Linked account, sends from inside the app and marks sent: Sign in with Google (Gmail API, `gmail.send`), Sign in with Microsoft (Graph `Mail.Send`), and SMTP with an app password (iCloud, Fastmail, others) with a short in-app guide. Tokens and passwords in the Keychain. Mail lands in the user's own Sent folder.
