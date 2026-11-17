@@ -565,5 +565,5 @@ test('copy email: one clipboard item with the letter as HTML and plain text, no 
   let written;
   class Item { constructor(parts) { this.parts = parts; } }
   await copyEmail({ html: '<p>Hi</p>', text: 'Hi', pdf: '/x/AL-1.pdf' }, { clipboard: { write: async (items) => { written = items; } }, ClipboardItem: Item });
-  assert.deepEqual(written.map((x) => x.parts), [{ 'text/html': '<p>Hi</p>', 'text/plain': 'Hi' }]);
+  assert.deepEqual(written.map((x) => x.parts), [{ 'text/html': '<p>Hi</p><br><br>', 'text/plain': 'Hi\n\n' }]);
 });
