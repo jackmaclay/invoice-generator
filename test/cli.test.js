@@ -56,7 +56,7 @@ test('create fills in number, date, rate and saves a pdf; dry run saves nothing'
   assert.ok(fs.existsSync(made.json.pdf));
   const next = await run(['create'], JSON.stringify(doc));
   assert.equal(next.json.item.number, 'AL-2026-002');
-  assert.match(next.json.email.text, /Amount due/);
+  assert.match(next.json.email.text, /Please find attached invoice/);
 });
 
 test('pay, status, show and list agree on the balance', async () => {
@@ -214,7 +214,7 @@ test('receipt: made from the payments on an invoice, updated in place, never cou
   assert.equal(first.json.item.kind, 'receipt');
   assert.equal(first.json.item.number, 'RAL-2026-001');
   assert.equal(first.json.item.total, '£100.00');
-  assert.match(first.json.email.text, /£159\.50 is still due on invoice AL-2026-001/);
+  assert.match(first.json.email.text, /a receipt for your payment of £100\.00\. £159\.50 is still due on invoice AL-2026-001\. Thank you\./);
   assert.deepEqual(ops.summary('all'), before);
   assert.equal(ops.show(inv.id).receipt, 'RAL-2026-001');
 
@@ -222,7 +222,7 @@ test('receipt: made from the payments on an invoice, updated in place, never cou
   const again = await run(['receipt', inv.id]);
   assert.equal(again.json.item.number, 'RAL-2026-001');
   assert.equal(again.json.item.total, '£259.50');
-  assert.match(again.json.email.text, /Nothing more is owed/);
+  assert.match(again.json.email.text, /a receipt for your payment of £259\.50\. Thank you\./);
   assert.doesNotMatch(again.json.email.text, /—/);
   assert.equal(ops.list().items.filter((e) => e.kind === 'receipt').length, 1);
   assert.equal(ops.show('RAL-2026-001').effective, 'receipt');
@@ -243,6 +243,35 @@ test('receipt: made from the payments on an invoice, updated in place, never cou
   assert.equal(ops.show(inv.id).receipt, null);
   await run(['void', inv.id, '--yes']);
   assert.match((await run(['receipt', inv.id])).error, /made from invoices/);
+});
+
+test('receipt goes out of date on any change to the invoice payments, and updating it clears that', async () => {
+  const { run, ops, dir } = setup();
+  const history = createHistory(dir);
+  const inv = (await run(['create'], JSON.stringify(doc))).json.item;
+  await run(['pay', inv.id, '--amount', '100', '--date', '2026-11-04', '--method', 'Cash']);
+  await run(['pay', inv.id, '--amount', '50', '--date', '2026-11-04', '--method', 'Cash']);
+  await run(['receipt', inv.id]);
+  const stale = () => [ops.show(inv.id), ops.show('RAL-2026-001')].map((e) => ops.decorate([e], ops.list().items)[0].receiptStale);
+  assert.deepEqual(stale(), [false, false]);
+  const edit = (fn) => { const e = history.get(inv.id); history.update(inv.id, { payments: fn(e.payments.map((p) => ({ ...p }))) }); };
+  // Same total, different date: the case the old total-only check missed.
+  for (const change of [
+    (ps) => { ps[1].date = '2026-11-17'; return ps; },
+    (ps) => { ps[1].method = 'Card'; return ps; },
+    (ps) => { ps[0].amount = 5000; ps[1].amount = 10000; return ps; },
+    (ps) => ps.slice(0, 1),
+  ]) {
+    const saved = history.get(inv.id).payments;
+    edit(change);
+    assert.deepEqual(stale(), [true, true]);
+    history.update(inv.id, { payments: saved });
+    assert.deepEqual(stale(), [false, false]);
+  }
+  await run(['pay', inv.id, '--amount', '10', '--date', '2026-11-18']);
+  assert.deepEqual(stale(), [true, true]);
+  await run(['receipt', inv.id]);
+  assert.deepEqual(stale(), [false, false]);
 });
 
 test('hide: a document can leave address or project off by itself, and the Settings default still applies to the rest', async () => {

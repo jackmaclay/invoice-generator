@@ -48,6 +48,10 @@ function statusTip(e) {
   if (s === 'converted') return e.convertedTo ? t('tip_converted_to', { number: e.convertedTo }) : t('tip_converted');
   return t('tip_draft');
 }
+// What Copy email did with the PDF: on the clipboard with the text, shown in its folder, or neither.
+const copiedKey = (r) => (r.attached ? 'copied_pdf' : r.revealed ? 'copied_shown' : 'copied_subject');
+// A receipt whose invoice's payments have changed since it was made, or the invoice that has one.
+const staleMark = (e) => (e.receiptStale ? `<i class="dot stale" title="${esc(e.kind === 'receipt' ? t('tip_stale') : t('tip_stale_inv', { number: e.receipt }))}">!</i>` : '');
 // A sheet in the macOS style: grey Cancel, red or blue action, optional tickbox. Enter picks the safe button for a destructive action.
 function confirmDialog({ title, text = '', confirm = t('ok'), cancel = t('cancel'), danger = false, checkbox = '' }) {
   return new Promise((resolve) => {
@@ -134,7 +138,7 @@ function renderSide() {
   const withKids = (e) => [[e, '']].concat((kids.get(e.number) || []).map((k, i, all) => [k, i === all.length - 1 ? ' child last' : ' child']));
   box.innerHTML = [...groups].filter(([, items]) => items.some((e) => !nested(e))).map(([name, items]) => `<div class="group-h">${esc(name)}</div>` + items.filter((e) => !nested(e)).flatMap(withKids).map(([e, cls]) =>
     `<button class="row${cls}${S.view === 'detail' && S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}"><span class="rn${e.voided ? ' void' : ''}">${esc(e.number)}</span>`
-    + `<span class="rp${e.voided ? ' void' : ''}" title="${esc(statusTip(e))}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
+    + `<span class="rp${e.voided ? ' void' : ''}" title="${esc(statusTip(e))}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}"></i>` : ''}${staleMark(e)}${esc(e.total)}</span></button>`).join('')).join('');
   box.querySelectorAll('.row').forEach((b) => { b.onclick = () => go('detail', b.dataset.id); });
 }
 
@@ -593,11 +597,10 @@ function viewDetail(entry) {
   // An invoice links to its receipt; a receipt goes stale when the invoice's payments change after it was made.
   const receiptOf = kind === 'invoice' && entry.receipt ? S.history.find((e) => e.kind === 'receipt' && e.number === entry.receipt) : null;
   const invoiceOf = kind === 'receipt' ? S.history.find((e) => (e.kind || 'invoice') === 'invoice' && e.number === d.receipt_for) : null;
-  const stale = (r, inv) => !!(r && inv && inv.receipt === r.number && inv.paid !== r.totalPence);
   const canReceipt = kind === 'invoice' && stored && !entry.voided && entry.paid > 0;
   // The receipt page can remake itself from its invoice, as long as the invoice still stands.
   const canRemake = kind === 'receipt' && stored && !entry.voided && invoiceOf && !invoiceOf.voided && invoiceOf.paid > 0 && invoiceOf.receipt === entry.number;
-  const receiptBtn = canRemake ? 'update_receipt' : !canReceipt ? '' : !receiptOf ? 'make_receipt' : stale(receiptOf, entry) ? 'update_receipt' : 'open_receipt';
+  const receiptBtn = canRemake ? 'update_receipt' : !canReceipt ? '' : !receiptOf ? 'make_receipt' : entry.receiptStale ? 'update_receipt' : 'open_receipt';
   const info = (k, v, cls = '') => `<div class="info"><span>${k}</span><span class="${cls}">${v}</span></div>`;
   const rows = [
     kind === 'invoice' || kind === 'quote' ? info(t('status'), `<b>${esc(statusText)}</b>`) : '',
@@ -605,7 +608,7 @@ function viewDetail(entry) {
     client && client.email ? info(t('email'), esc(client.email)) : '',
     entry.project ? info(t('project'), esc(entry.project)) : '',
     info(t('date'), esc(shownLong(entry.date))),
-    info(kind === 'credit' ? t('credit') : kind === 'receipt' ? t('amount_paid') : t('total'), `<span class="stat" title="${esc(statusTip(entry))}">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
+    info(kind === 'credit' ? t('credit') : kind === 'receipt' ? t('amount_paid') : t('total'), `<span class="stat" title="${esc(statusTip(entry))}">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${staleMark(entry)}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
     part ? info(t('paid_so_far'), esc(entry.paidText)) : '',
     kind === 'invoice' && entry.credited > 0 ? info(t('credited'), esc(entry.creditedText)) : '',
     kind === 'invoice' && status !== 'paid' && status !== 'draft' && !entry.voided ? info(t('balance_due'), `<b>${esc(entry.balanceText)}</b>`) : '',
@@ -639,7 +642,7 @@ function viewDetail(entry) {
       <div class="fr"><label>${t('repeat_lbl')}</label><select id="r-every"><option value="monthly">${t('every_month')}</option><option value="weekly">${t('every_week')}</option></select></div>
       <div class="fr"><label>${t('next_draft')}</label><input id="r-start" type="date"></div>
       <div class="fr"><label></label><button class="btn primary" id="r-go">${t('start_repeating')}</button></div></div>
-    ${stale(entry, invoiceOf) ? `<p class="note err center">${t('receipt_stale')}</p>` : ''}
+    ${kind === 'receipt' && entry.receiptStale ? `<p class="note err center">${t('receipt_stale')}</p>` : ''}
     <div class="bar"><span class="note" id="msg"></span></div>
     ${stored ? `<div class="bar acts"><button class="btn" id="void">${entry.voided ? t('restore') : t('void')}</button><button class="btn danger" id="del">${t('delete')}</button></div>` : ''}
   </div><div class="preview" id="preview"></div></div>`;
@@ -655,9 +658,9 @@ function viewDetail(entry) {
   $('#copy').onclick = async () => {
     let email = S.emails[entry.id];
     if (!email) { const r = await api.entryEmail(entry.id); if (!r.ok) { fail(r.error); return; } email = r.email; }
-    const r = await api.copyEmail(email);
+    const r = await api.copyEmail({ ...email, pdf: entry.pdf || '' });
     msg.className = r.ok ? 'note ok' : 'note err';
-    msg.textContent = r.ok ? `${t('copied_subject', { subject: email.subject })}${client && client.email ? t('copied_to', { to: client.email }) : ''}` : r.error;
+    msg.textContent = r.ok ? `${t(copiedKey(r), { subject: email.subject })}${client && client.email ? t('copied_to', { to: client.email }) : ''}` : r.error;
   };
   if ($('#dup')) $('#dup').onclick = () => viewNew({
     kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: '', creditFor: d.credit_for || '', lines: linesBack(d, kind === 'credit'),
@@ -817,8 +820,9 @@ function viewOverdue() {
     blk.querySelector('[data-a=copy]').onclick = async () => {
       const r = await api.reminderEmail(id);
       if (!r.ok) { say(false, r.error); return; }
-      const c = await api.copyEmail(r.email);
-      say(c.ok, c.ok ? t('copied_subject', { subject: r.email.subject }) : c.error);
+      const inv = S.history.find((x) => x.id === id);
+      const c = await api.copyEmail({ ...r.email, pdf: (inv && inv.pdf) || '' });
+      say(c.ok, c.ok ? t(copiedKey(c), { subject: r.email.subject }) : c.error);
     };
     blk.querySelector('[data-a=log]').onclick = async () => { await api.logReminder(id); await reload(); renderSide(); viewOverdue(); };
     blk.querySelector('[data-a=open]').onclick = () => go('detail', id);

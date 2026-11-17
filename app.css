@@ -152,6 +152,7 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .badge { margin-left:auto; min-width:18px; height:18px; padding:0 6px; border-radius:999px; background:var(--red); color:#fff; font-size:11px; font-weight:600; display:grid; place-items:center; }
 .badge[hidden] { display:none; }
 .dot.part { background:var(--accent); }
+.dot.stale { width:12px; height:12px; background:var(--red); color:#fff; font:700 9px/12px -apple-system, system-ui, sans-serif; font-style:normal; text-align:center; cursor:help; }
 .dot.void, .dot.credit, .dot.credited, .dot.receipt, .dot.converted { background:var(--mute); }
 .tag { display:inline-block; vertical-align:middle; margin-left:8px; padding:2px 9px; border-radius:999px; background:var(--field); color:var(--mute); font-size:11px; font-weight:600; letter-spacing:.02em; }
 .tag.red { color:var(--red); } .tag.green { color:var(--green); } .tag.blue { color:var(--accent); } .tag.orange { color:var(--orange); }

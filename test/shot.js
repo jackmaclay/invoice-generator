@@ -184,6 +184,18 @@ app.whenReady().then(async () => {
   await run(`reload().then(() => go('detail', ${JSON.stringify(old.entry.id)}))`);
   await sleep(400);
   log.push('receipt button after: ' + await run(`document.getElementById('receipt').textContent`));
+  // Same total, new date: the receipt goes out of date and says so on its page, in the sidebar and on the invoice.
+  const oid = JSON.stringify(old.entry.id);
+  const lastPay = await run(`S.history.find((e) => e.id === ${oid}).payments.slice(-1)[0].id`);
+  await call(`api.removePayment(${oid}, ${JSON.stringify(lastPay)})`);
+  await call(`api.addPayment(${oid}, { amount: '10', date: '2026-11-17', method: 'Cash' }, { allowOver: true })`);
+  await run(`reload().then(() => go('detail', S.history.find((x) => x.kind === 'receipt').id))`);
+  await sleep(600);
+  await shot('19b-receipt-out-of-date');
+  log.push('stale: ' + await run(`[document.querySelector('.note.err.center') && document.querySelector('.note.err.center').textContent, document.getElementById('receipt').textContent, [...document.querySelectorAll('.dot.stale')].map((d) => d.title).join(' | ')].join(' / ')`));
+  await run(`document.getElementById('receipt').click()`);
+  await sleep(1500);
+  log.push('stale after update: ' + await run(`document.querySelectorAll('.dot.stale').length + ' ' + !!document.querySelector('.note.err.center')`));
   await run(`document.getElementById('nav-recurring').click()`);
   await sleep(500);
   await run(`document.querySelector('tr.pick[data-id]').click()`);

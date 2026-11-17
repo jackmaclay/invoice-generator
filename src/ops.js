@@ -18,6 +18,9 @@ const { OPTIONAL_FIELDS } = require('./config');
 // they cannot drift apart. Nothing here touches Electron: `renderPdf` is passed in.
 const METHODS = ['Bank transfer', 'Cash', 'Card', 'Cheque', 'Other'];
 const todayISO = () => gen.isoDate(new Date());
+// What a receipt records of its invoice's payments. A receipt is out of date when this no longer matches.
+const receivedOf = (inv) => acc.paymentsOf(inv).map(({ date, amount, method }) => ({ date: date || '', amount, method: METHODS.includes(method) ? method : '' }));
+const sameReceived = (a, b) => JSON.stringify((a || []).map(({ date, amount, method }) => [date || '', amount, method || ''])) === JSON.stringify((b || []).map(({ date, amount, method }) => [date || '', amount, method || '']));
 const isISO = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
 const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
 const periodOf = (p) => (p === 'current' || !p ? taxYearOf(todayISO()) : String(p));
@@ -38,7 +41,13 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
     const today = todayISO();
     const credits = acc.creditsByNumber(all);
     const refunds = acc.refundsByNumber(all);
+    const invoiceByNumber = new Map(all.filter((x) => acc.kindOf(x) === 'invoice').map((x) => [x.number, x]));
+    const receiptByNumber = new Map(all.filter((x) => acc.kindOf(x) === 'receipt').map((x) => [x.number, x]));
+    const staleReceipt = (r, inv) => !!(r && inv && !r.voided && inv.receipt === r.number && !sameReceived(r.data && r.data.received, receivedOf(inv)));
     return items.map((e) => {
+      const kind = acc.kindOf(e);
+      const receiptStale = kind === 'receipt' ? staleReceipt(e, invoiceByNumber.get(e.data && e.data.receipt_for))
+        : kind === 'invoice' && e.receipt ? staleReceipt(receiptByNumber.get(e.receipt), e) : false;
       const credited = credits.get(e.number) || 0;
       const effective = effectiveStatus(e, today, credited);
       const balance = acc.balancePence(e, credited);
@@ -46,7 +55,7 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
       const sent = (e.reminders || []).length;
       const remindOn = effective === 'overdue' && sent < gen.REMINDER_DAYS.length ? addDaysISO(e.dueISO, gen.REMINDER_DAYS[sent]) : '';
       return {
-        ...e, kind: acc.kindOf(e), effective, totalPence: acc.totalPence(e), paid: acc.paidPence(e), credited, balance, overpaid, overpaidText: gen.money(overpaid),
+        ...e, kind, effective, receiptStale, totalPence: acc.totalPence(e), paid: acc.paidPence(e), credited, balance, overpaid, overpaidText: gen.money(overpaid),
         balanceText: gen.money(balance), paidText: gen.money(acc.paidPence(e)), creditedText: gen.money(credited),
         payments: acc.paymentsOf(e).map((p) => ({ ...p, text: gen.money(p.amount) })),
         overdueDays: effective === 'overdue' ? daysBetween(e.dueISO, today) : 0,
@@ -272,7 +281,7 @@ function createOps({ store, history, clients, recurring, expenses, log = { info(
   async function makeReceipt(ref) {
     const inv = find(ref);
     if (acc.kindOf(inv) !== 'invoice' || inv.voided) throw new Error('Receipts are made from invoices');
-    const received = acc.paymentsOf(inv).map(({ date, amount, method }) => ({ date, amount, method: METHODS.includes(method) ? method : '' }));
+    const received = receivedOf(inv);
     if (!received.length) throw new Error('No payments are recorded on this invoice yet');
     const all = history.list();
     const old = inv.receipt ? all.find((e) => e.number === inv.receipt && acc.kindOf(e) === 'receipt') : null;

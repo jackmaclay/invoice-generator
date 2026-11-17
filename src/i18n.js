@@ -1,7 +1,7 @@
 'use strict';
 
 // Interface and invoice wording by language. English is the source: a key missing from another language falls
-// back to the English text. Emails and reminders stay in English. Dates are stored in English long form
+// back to the English text. Emails and reminders follow the document language. Dates are stored in English long form
 // ("6 November 2026"); `localLong` rewrites them for display only.
 const LANGUAGES = [
   { code: 'en', name: 'English' },
@@ -26,7 +26,7 @@ const en = {
   total: 'Total', sent: 'Sent', due: 'Due', paid: 'Paid', overdue_one: 'overdue {n} day', overdue_other: 'overdue {n} days', status: 'Status',
   st_draft: 'Draft', st_sent: 'Sent', st_paid: 'Paid', copy_email: 'Copy email', open_pdf: 'Open PDF', show_finder: 'Show in Finder', show_folder: 'Show in folder', edit: 'Edit',
   dup_new: 'Duplicate as new', remove_history: 'Remove from history', click_remove: 'Click again to remove',
-  pdf_moved: 'The PDF has moved or been deleted.', copied_subject: 'Copied. Subject: {subject}',
+  pdf_moved: 'The PDF has moved or been deleted.', copied_subject: 'Copied. Subject: {subject}', copied_pdf: 'Copied with the PDF. Subject: {subject}', copied_shown: 'Copied. The PDF is shown in its folder. Subject: {subject}',
   // settings
   saved: 'Saved', history_cleared: 'History cleared', click_clear: 'Click again to clear', clear_history: 'Clear history',
   g_you: 'You', g_tax: 'Tax', g_payment: 'Payment', g_wording: 'Wording', g_form: 'Invoice form', g_app: 'App',
@@ -62,6 +62,9 @@ const en = {
   k_credit: 'Credit note',
   k_receipt: 'Receipt', tag_receipt: 'Receipt', make_receipt: 'Make receipt', open_receipt: 'Open receipt', update_receipt: 'Update receipt', receipt_for: 'Receipt for',
   receipt_stale: 'Payments have changed since this receipt was made.',
+  // emails: a short letter, with the PDF attached
+  em_dear: 'Dear {name},', em_hello: 'Hello,', em_best: 'Best,', em_invoice: 'Please find attached invoice {number} for {total}, due {date}.', em_invoice_plain: 'Please find attached invoice {number} for {total}.', em_quote: 'Please find attached quote {number} for {total}, valid until {date}.', em_credit: 'Please find attached credit note {number} for {credit} against invoice {invoice}.', em_credit_plain: 'Please find attached credit note {number} for {credit}.', em_receipt: 'Please find attached a receipt for your payment of {amount}. Thank you.', em_receipt_part: 'Please find attached a receipt for your payment of {amount}. {balance} is still due on invoice {invoice}. Thank you.', em_remind_1: 'A reminder that invoice {number} for {balance} is now overdue. If you have already paid, please ignore this.', em_remind_2: 'Invoice {number} for {balance} is still unpaid. Could you let me know when I can expect payment?', em_remind_3: 'This is a final reminder about invoice {number} for {balance}, now {days} overdue. Please arrange payment this week, or let me know if there is a problem.', em_subj_1: 'Reminder: invoice {number}', em_subj_2: 'Overdue: invoice {number}', em_subj_3: 'Final reminder: invoice {number}',
+  tip_stale: 'Out of date: payments changed since this receipt was made', tip_stale_inv: 'Receipt {number} is out of date: payments changed since it was made',
   title_new_invoice: 'New invoice',
   title_new_quote: 'New quote',
   title_new_credit: 'New credit note',
@@ -182,7 +185,7 @@ const es = {
   total: 'Total', sent: 'Enviada', due: 'Vencimiento', paid: 'Pagada', overdue_one: 'vencida hace {n} día', overdue_other: 'vencida hace {n} días', status: 'Estado',
   st_draft: 'Borrador', st_sent: 'Enviada', st_paid: 'Pagada', copy_email: 'Copiar correo', open_pdf: 'Abrir PDF', show_finder: 'Mostrar en Finder', show_folder: 'Mostrar en carpeta', edit: 'Editar',
   dup_new: 'Duplicar como nueva', remove_history: 'Quitar del historial', click_remove: 'Pulsa otra vez para quitar',
-  pdf_moved: 'El PDF se ha movido o eliminado.', copied_subject: 'Copiado. Asunto: {subject}',
+  pdf_moved: 'El PDF se ha movido o eliminado.', copied_subject: 'Copiado. Asunto: {subject}', copied_pdf: 'Copiado con el PDF. Asunto: {subject}', copied_shown: 'Copiado. El PDF se muestra en su carpeta. Asunto: {subject}',
   saved: 'Guardado', history_cleared: 'Historial borrado', click_clear: 'Pulsa otra vez para borrar', clear_history: 'Borrar historial',
   g_you: 'Tú', g_tax: 'Impuestos', g_payment: 'Pago', g_wording: 'Texto', g_form: 'Formulario de factura', g_app: 'App',
   f_NAME: 'Nombre', f_ADDRESS: 'Dirección', f_EMAIL: 'Correo', f_PHONE: 'Teléfono', f_VAT_NUMBER: 'NIF/IVA', f_VAT_NOTE: 'Nota de IVA',
@@ -216,6 +219,9 @@ const es = {
   k_credit: 'Nota de abono',
   k_receipt: 'Recibo', tag_receipt: 'Recibo', make_receipt: 'Crear recibo', open_receipt: 'Abrir recibo', update_receipt: 'Actualizar recibo', receipt_for: 'Recibo de',
   receipt_stale: 'Los pagos han cambiado desde que se creó este recibo.',
+  // emails: a short letter, with the PDF attached
+  em_dear: 'Hola, {name}:', em_hello: 'Hola:', em_best: 'Un saludo,', em_invoice: 'Adjunto la factura {number} por {total}, con vencimiento el {date}.', em_invoice_plain: 'Adjunto la factura {number} por {total}.', em_quote: 'Adjunto el presupuesto {number} por {total}, válido hasta el {date}.', em_credit: 'Adjunto la nota de abono {number} por {credit} sobre la factura {invoice}.', em_credit_plain: 'Adjunto la nota de abono {number} por {credit}.', em_receipt: 'Adjunto un recibo de su pago de {amount}. Gracias.', em_receipt_part: 'Adjunto un recibo de su pago de {amount}. Quedan {balance} pendientes en la factura {invoice}. Gracias.', em_remind_1: 'Le recuerdo que la factura {number} por {balance} está vencida. Si ya la ha pagado, ignore este mensaje.', em_remind_2: 'La factura {number} por {balance} sigue sin pagar. ¿Podría indicarme cuándo puedo esperar el pago?', em_remind_3: 'Este es el último recordatorio de la factura {number} por {balance}, vencida hace {days}. Le ruego que realice el pago esta semana o me indique si hay algún problema.', em_subj_1: 'Recordatorio: factura {number}', em_subj_2: 'Vencida: factura {number}', em_subj_3: 'Último recordatorio: factura {number}',
+  tip_stale: 'Desactualizado: los pagos han cambiado desde que se creó este recibo', tip_stale_inv: 'El recibo {number} está desactualizado: los pagos han cambiado desde que se creó',
   title_new_invoice: 'Nueva factura',
   title_new_quote: 'Nuevo presupuesto',
   title_new_credit: 'Nueva nota de abono',
@@ -336,7 +342,7 @@ const fr = {
   total: 'Total', sent: 'Envoyée', due: 'Échéance', paid: 'Payée', overdue_one: 'en retard de {n} jour', overdue_other: 'en retard de {n} jours', status: 'Statut',
   st_draft: 'Brouillon', st_sent: 'Envoyée', st_paid: 'Payée', copy_email: 'Copier l’e-mail', open_pdf: 'Ouvrir le PDF', show_finder: 'Afficher dans le Finder', show_folder: 'Afficher dans le dossier', edit: 'Modifier',
   dup_new: 'Dupliquer en nouvelle', remove_history: 'Retirer de l’historique', click_remove: 'Cliquez encore pour retirer',
-  pdf_moved: 'Le PDF a été déplacé ou supprimé.', copied_subject: 'Copié. Objet : {subject}',
+  pdf_moved: 'Le PDF a été déplacé ou supprimé.', copied_subject: 'Copié. Objet : {subject}', copied_pdf: 'Copié avec le PDF. Objet : {subject}', copied_shown: 'Copié. Le PDF est affiché dans son dossier. Objet : {subject}',
   saved: 'Enregistré', history_cleared: 'Historique effacé', click_clear: 'Cliquez encore pour effacer', clear_history: 'Effacer l’historique',
   g_you: 'Vous', g_tax: 'TVA', g_payment: 'Paiement', g_wording: 'Texte', g_form: 'Formulaire de facture', g_app: 'App',
   f_NAME: 'Nom', f_ADDRESS: 'Adresse', f_EMAIL: 'E-mail', f_PHONE: 'Téléphone', f_VAT_NUMBER: 'N° de TVA', f_VAT_NOTE: 'Mention de TVA',
@@ -370,6 +376,9 @@ const fr = {
   k_credit: 'Avoir',
   k_receipt: 'Reçu', tag_receipt: 'Reçu', make_receipt: 'Créer un reçu', open_receipt: 'Ouvrir le reçu', update_receipt: 'Mettre à jour le reçu', receipt_for: 'Reçu pour',
   receipt_stale: 'Les paiements ont changé depuis la création de ce reçu.',
+  // emails: a short letter, with the PDF attached
+  em_dear: 'Bonjour {name},', em_hello: 'Bonjour,', em_best: 'Cordialement,', em_invoice: 'Ci-joint la facture {number} de {total}, à régler avant le {date}.', em_invoice_plain: 'Ci-joint la facture {number} de {total}.', em_quote: 'Ci-joint le devis {number} de {total}, valable jusqu’au {date}.', em_credit: 'Veuillez trouver ci-joint l’avoir {number} de {credit} sur la facture {invoice}.', em_credit_plain: 'Veuillez trouver ci-joint l’avoir {number} de {credit}.', em_receipt: 'Veuillez trouver ci-joint un reçu pour votre paiement de {amount}. Merci.', em_receipt_part: 'Veuillez trouver ci-joint un reçu pour votre paiement de {amount}. Il reste {balance} à régler sur la facture {invoice}. Merci.', em_remind_1: 'Petit rappel : la facture {number} de {balance} est arrivée à échéance. Si vous l’avez déjà réglée, merci d’ignorer ce message.', em_remind_2: 'La facture {number} de {balance} reste impayée. Pourriez-vous m’indiquer quand je peux attendre le paiement ?', em_remind_3: 'Dernier rappel pour la facture {number} de {balance}, en retard de {days}. Merci de procéder au paiement cette semaine ou de me signaler tout problème.', em_subj_1: 'Rappel : facture {number}', em_subj_2: 'En retard : facture {number}', em_subj_3: 'Dernier rappel : facture {number}',
+  tip_stale: 'Pas à jour : les paiements ont changé depuis la création de ce reçu', tip_stale_inv: 'Le reçu {number} n’est plus à jour : les paiements ont changé depuis sa création',
   title_new_invoice: 'Nouvelle facture',
   title_new_quote: 'Nouveau devis',
   title_new_credit: 'Nouvel avoir',
@@ -492,7 +501,7 @@ const de = {
   total: 'Gesamt', sent: 'Gesendet', due: 'Fällig', paid: 'Bezahlt', overdue_one: '{n} Tag überfällig', overdue_other: '{n} Tage überfällig', status: 'Status',
   st_draft: 'Entwurf', st_sent: 'Gesendet', st_paid: 'Bezahlt', copy_email: 'E-Mail kopieren', open_pdf: 'PDF öffnen', show_finder: 'Im Finder zeigen', show_folder: 'Im Ordner zeigen', edit: 'Bearbeiten',
   dup_new: 'Als neue duplizieren', remove_history: 'Aus dem Verlauf entfernen', click_remove: 'Zum Entfernen erneut klicken',
-  pdf_moved: 'Die PDF wurde verschoben oder gelöscht.', copied_subject: 'Kopiert. Betreff: {subject}',
+  pdf_moved: 'Die PDF wurde verschoben oder gelöscht.', copied_subject: 'Kopiert. Betreff: {subject}', copied_pdf: 'Mit PDF kopiert. Betreff: {subject}', copied_shown: 'Kopiert. Die PDF wird in ihrem Ordner gezeigt. Betreff: {subject}',
   saved: 'Gesichert', history_cleared: 'Verlauf gelöscht', click_clear: 'Zum Löschen erneut klicken', clear_history: 'Verlauf löschen',
   g_you: 'Du', g_tax: 'Steuer', g_payment: 'Zahlung', g_wording: 'Text', g_form: 'Rechnungsformular', g_app: 'App',
   f_NAME: 'Name', f_ADDRESS: 'Adresse', f_EMAIL: 'E-Mail', f_PHONE: 'Telefon', f_VAT_NUMBER: 'USt-IdNr.', f_VAT_NOTE: 'Steuerhinweis',
@@ -526,6 +535,9 @@ const de = {
   k_credit: 'Gutschrift',
   k_receipt: 'Quittung', tag_receipt: 'Quittung', make_receipt: 'Quittung erstellen', open_receipt: 'Quittung öffnen', update_receipt: 'Quittung aktualisieren', receipt_for: 'Quittung zu',
   receipt_stale: 'Die Zahlungen haben sich seit dieser Quittung geändert.',
+  // emails: a short letter, with the PDF attached
+  em_dear: 'Hallo {name},', em_hello: 'Hallo,', em_best: 'Viele Grüße', em_invoice: 'anbei die Rechnung {number} über {total}, fällig am {date}.', em_invoice_plain: 'anbei die Rechnung {number} über {total}.', em_quote: 'anbei das Angebot {number} über {total}, gültig bis {date}.', em_credit: 'anbei die Gutschrift {number} über {credit} zur Rechnung {invoice}.', em_credit_plain: 'anbei die Gutschrift {number} über {credit}.', em_receipt: 'anbei eine Quittung für Ihre Zahlung von {amount}. Vielen Dank.', em_receipt_part: 'anbei eine Quittung für Ihre Zahlung von {amount}. Auf Rechnung {invoice} sind noch {balance} offen. Vielen Dank.', em_remind_1: 'eine kurze Erinnerung: Die Rechnung {number} über {balance} ist überfällig. Falls schon bezahlt, bitte ignorieren.', em_remind_2: 'die Rechnung {number} über {balance} ist noch offen. Können Sie mir sagen, wann ich mit der Zahlung rechnen kann?', em_remind_3: 'dies ist die letzte Erinnerung zur Rechnung {number} über {balance}, die jetzt {days} überfällig ist. Bitte zahlen Sie diese Woche oder sagen Sie mir, falls es ein Problem gibt.', em_subj_1: 'Erinnerung: Rechnung {number}', em_subj_2: 'Überfällig: Rechnung {number}', em_subj_3: 'Letzte Erinnerung: Rechnung {number}',
+  tip_stale: 'Veraltet: Die Zahlungen haben sich seit dieser Quittung geändert', tip_stale_inv: 'Quittung {number} ist veraltet: Die Zahlungen haben sich seitdem geändert',
   title_new_invoice: 'Neue Rechnung',
   title_new_quote: 'Neues Angebot',
   title_new_credit: 'Neue Gutschrift',
