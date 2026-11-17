@@ -1,11 +1,15 @@
 'use strict';
 // Launches the real app against scratch folders, drives it, and saves screenshots.
-// Run: npx electron test/shot.js <output-dir>
+// Run: npx electron test/shot.js <output-dir> [names]
+// names: comma-separated parts of shot names (e.g. receipt-stale, 19b). The flow still runs, since states build on
+// each other, but only matching shots are captured and the run stops after the last one.
 const fs = require('fs');
 const path = require('path');
 const { app, BrowserWindow, nativeTheme } = require('electron');
 
 const out = path.resolve(process.argv[2] || 'shots');
+const ALIASES = { 'receipt-stale': '19b-receipt-out-of-date' };
+const only = (process.argv[3] || '').split(',').filter(Boolean).map((n) => ALIASES[n] || n);
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
 Object.assign(process.env, {
@@ -27,10 +31,18 @@ app.whenReady().then(async () => {
   win.webContents.reload();
   // The profile loads in the background; wait until the window has it.
   for (let i = 0; i < 60; i++) { await sleep(500); if (await win.webContents.executeJavaScript('!!(window.S && S.fields)').catch(() => false)) break; }
-  const run = (code) => win.webContents.executeJavaScript(code);
+  let done = false;
+  const run = (code) => (done ? new Promise(() => {}) : win.webContents.executeJavaScript(code));
   // The hidden window can hand back the previous frame, so the first capture is thrown away.
-  const shot = async (name) => { await sleep(500); await win.webContents.capturePage(); await sleep(400); await win.webContents.capturePage(); await sleep(400); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
   const log = [];
+  const left = new Set(only);
+  const shot = async (name) => {
+    if (only.length && !only.some((n) => name.includes(n))) return;
+    await capture(name);
+    only.filter((n) => name.includes(n)).forEach((n) => left.delete(n));
+    if (only.length && !left.size) { done = true; await sleep(300); fs.writeFileSync(path.join(out, 'log.txt'), log.concat(rlog).join('\n')); app.exit(0); await new Promise(() => {}); }
+  };
+  const capture = async (name) => { await sleep(500); await win.webContents.capturePage(); await sleep(400); await win.webContents.capturePage(); await sleep(400); fs.writeFileSync(path.join(out, `${name}.png`), (await win.webContents.capturePage()).toPNG()); };
 
   fs.writeFileSync(path.join(out, 'early-log.txt'), rlog.join('\n'));
   await shot('1-new-empty');
