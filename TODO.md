@@ -2,7 +2,7 @@
 
 Mirrored in Todoist: Personal, "Invoice app: follow-ups".
 
-- Icon: switch to the two-tone line-drawing coin in `build/icon-line.svg`, then `npm run icon`. Jack wants it later, not now.
+- Icon: pixel-art pound coin on `feat/receipts` (c7779f3); ships with the next build.
 - Email sending: built on `claude/send-email-024ed4` (commit 734fa53, off `accounting-ui`), not merged. See Send email.
 
 ## Send email (built 2026-11-09 on `claude/send-email-024ed4`, commit 734fa53, not merged)
