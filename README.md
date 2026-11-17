@@ -25,7 +25,7 @@ npx electron test/shot.js <dir>   drive the app against scratch folders and save
 - Lines have a duplicate button that copies the line with the date one day later. Drag the grip on the left of a line to reorder, or focus it and press Option with an arrow key.
 - Save writes `<Invoices>/<Client>/<number>_<Name>_<Client>-Invoice.pdf`, then opens the invoice in the sidebar.
 - Sidebar: past invoices grouped by client. A dot next to the price shows status: orange sent, green paid, red overdue (sent and past the due date), none for draft. Set the status on the invoice page.
-- Copy email puts a short letter (Dear name, one line, Best, your name) on the clipboard, and on a Mac the PDF too, so one paste into Mail attaches it. Elsewhere the PDF is shown in its folder. Nothing is sent.
+- Copy email puts a short letter (Dear name, one line, Best, your name) on the clipboard, and shows the PDF selected in Finder to drag into the email. Nothing is sent.
 - Sidebar pages: Overview, Overdue, Expenses, Clients, Repeating (see Accounting). The badges count overdue invoices and repeating drafts waiting for review.
 - Settings save themselves as you type or click. They hold name, address, email, phone, VAT number or note, bank details, payment terms, hourly rate, appearance (system, light, dark), invoice style (classic, modern, minimal, bold, compact), accent colour, text size (small, medium, large), a closing line (up to 80 characters, replaces "Thanks,"), currency (pound, dollar, euro, yen and more), language (English, Spanish, French, German), a logo (PNG, JPG or SVG under 2 MB, shown top right on the invoice), switches to hide the client address or project from the form, history on or off, open the log folder, version.
 

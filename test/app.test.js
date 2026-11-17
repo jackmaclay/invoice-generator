@@ -560,23 +560,10 @@ test('languages: every key the window asks for exists in English', () => {
   assert.deepEqual([...keys].filter((k) => !(k in DICTS.en) && !known.some((x) => x.startsWith(k))), []);
 });
 
-test('copy email: the letter and the PDF as two pasteboard items on a Mac, text only otherwise', async () => {
+test('copy email: one clipboard item with the letter as HTML and plain text, no file', async () => {
   const { copyEmail } = require('../src/clipboard');
-  let written = null;
-  let ran = null;
+  let written;
   class Item { constructor(parts) { this.parts = parts; } }
-  const clipboard = { write: async (items) => { written = items.map((x) => x.parts); } };
-  const execFile = (cmd, args, opts, cb) => { ran = [cmd, args]; cb(null, 'ok\n'); };
-  const mail = { html: '<p>Hi</p>', text: 'Hi', pdf: '/x/AL-1.pdf' };
-  assert.deepEqual(await copyEmail(mail, { clipboard, ClipboardItem: Item, platform: 'darwin', execFile, exists: () => true }), { attached: true });
-  assert.equal(ran[0], 'osascript');
-  assert.deepEqual(ran[1].slice(-3), ['Hi', '<p>Hi</p>', '/x/AL-1.pdf']);
-  assert.equal(written, null);
-  // osascript failing, another platform, or no PDF: the text alone, as one item.
-  const failing = (cmd, args, opts, cb) => cb(new Error('no'));
-  for (const opts of [{ platform: 'darwin', execFile: failing, exists: () => true }, { platform: 'win32', execFile, exists: () => true }, { platform: 'darwin', execFile, exists: () => false }]) {
-    written = null;
-    assert.deepEqual(await copyEmail(mail, { clipboard, ClipboardItem: Item, ...opts }), { attached: false });
-    assert.deepEqual(written, [{ 'text/html': '<p>Hi</p>', 'text/plain': 'Hi' }]);
-  }
+  await copyEmail({ html: '<p>Hi</p>', text: 'Hi', pdf: '/x/AL-1.pdf' }, { clipboard: { write: async (items) => { written = items; } }, ClipboardItem: Item });
+  assert.deepEqual(written.map((x) => x.parts), [{ 'text/html': '<p>Hi</p>', 'text/plain': 'Hi' }]);
 });

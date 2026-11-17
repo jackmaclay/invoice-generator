@@ -2,7 +2,6 @@
 const { app, BrowserWindow, ipcMain, shell, clipboard, ClipboardItem, safeStorage, nativeTheme, dialog, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { execFile } = require('child_process');
 const gen = require('./src/generator');
 const cfg = require('./src/config');
 const { createHistory } = require('./src/history');
@@ -270,13 +269,12 @@ function registerHandlers() {
     shell.showItemInFolder(p);
     return {};
   }));
-  // The PDF goes on the clipboard with the text where it can; otherwise it is shown in its folder.
+  // The letter goes on the clipboard and the PDF is shown selected in its folder, ready to drag into the email.
   ipcMain.handle('email:copy', guard('email:copy', async ({ html, text, pdf }) => {
-    const file = pdf && ops.inOutputFolder(pdf) ? pdf : '';
-    const { attached } = await copyEmail({ html, text, pdf: file }, { clipboard, ClipboardItem, execFile, exists: fs.existsSync });
-    const revealed = !attached && !!file && fs.existsSync(file);
-    if (revealed) shell.showItemInFolder(file);
-    return { attached, revealed };
+    await copyEmail({ html, text }, { clipboard, ClipboardItem });
+    const revealed = !!pdf && ops.inOutputFolder(pdf) && fs.existsSync(pdf);
+    if (revealed) shell.showItemInFolder(pdf);
+    return { revealed };
   }));
 }
 

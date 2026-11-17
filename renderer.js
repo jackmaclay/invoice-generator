@@ -48,8 +48,8 @@ function statusTip(e) {
   if (s === 'converted') return e.convertedTo ? t('tip_converted_to', { number: e.convertedTo }) : t('tip_converted');
   return t('tip_draft');
 }
-// What Copy email did with the PDF: on the clipboard with the text, shown in its folder, or neither.
-const copiedKey = (r) => (r.attached ? 'copied_pdf' : r.revealed ? 'copied_shown' : 'copied_subject');
+// Copy email copies the text and, when there is a PDF, shows it in its folder.
+const copiedKey = (r) => (r.revealed ? 'copied_shown' : 'copied_subject');
 // A receipt whose invoice's payments have changed since it was made, or the invoice that has one.
 const staleMark = (e) => (e.receiptStale ? `<i class="dot stale" title="${esc(e.kind === 'receipt' ? t('tip_stale') : t('tip_stale_inv', { number: e.receipt }))}">!</i>` : '');
 // A sheet in the macOS style: grey Cancel, red or blue action, optional tickbox. Enter picks the safe button for a destructive action.
