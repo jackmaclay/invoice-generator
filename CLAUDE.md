@@ -7,6 +7,7 @@ Mac invoice app (Electron). See `README.md` for usage and data locations.
 - `profile.json` holds the user's name and bank details. Never print, log, commit or paste its contents. No real names, bank details or client data in code, tests, README or commit messages. Tests use made-up values.
 - Test with scratch folders: set `INVOICE_OUT`, `INVOICE_USERDATA`, and `INVOICE_DATA` so real invoices and the real profile aren't touched.
 - After UI changes run `npm test` and `npx electron test/shot.js <dir>`, then look at the screenshots. Vibrancy isn't captured, so the glass sidebar can't be checked that way.
+- Screenshots in English only, and only for the states that changed. For other languages, compare new or changed `i18n.js` strings against the English length in code. Run the full `test/lang-shots.js` sweep only when a change affects layout across many pages (Jack, 2026-11-17).
 - `src/invoice.js` is the invoice layout (HTML). The preview iframe and the PDF both come from it.
 - Design: floating glass sidebar, form plus live invoice preview, grouped settings rows, system blue accent, macOS radii. Choices were made from `mockups/options.html`.
 - Signing: Jack has an Apple Developer account. Use `npm run build`; see the Signing section of the README.
