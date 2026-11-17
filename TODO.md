@@ -1,5 +1,7 @@
 # Invoice app TODO
 
+- [ ] Restart toast didn't appear after the v1.2.0 `npm run build` (no "update available" in the log). `src/updates.js` watches `app.asar` by path; the build recreates the whole bundle, so check the watcher survives that.
+
 v1.2.0 (2026-11-17): accounting, derived status line, receipts, translations, form polish, cross-platform, tip row, new icon, Copy email fix, merged to `main` from `accounting-ui` / `feat/receipts`.
 
 Mirrored in Todoist: Personal, "Invoice app: follow-ups".
