@@ -20,7 +20,8 @@ function events(entries) {
   for (const e of entries) {
     if (e.voided) continue;
     const kind = kindOf(e);
-    if (kind === 'quote') continue;
+    // Quotes are not money yet, and a receipt only restates payments already counted on its invoice.
+    if (kind === 'quote' || kind === 'receipt') continue;
     const client = company(e.billTo);
     if (kind === 'credit') {
       out.push({ date: entryDate(e), type: 'Credit note', number: e.number, client, pence: totalPence(e), method: '' });

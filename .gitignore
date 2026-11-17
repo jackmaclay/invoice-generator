@@ -6,6 +6,5 @@ dist/
 .env.*
 *.docx
 *.pdf
-build/icon.png
 build/icon-raw.png
 .dev/

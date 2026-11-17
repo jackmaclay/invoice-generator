@@ -51,14 +51,33 @@ test('invoice numbers continue from files already in the folder', () => {
   assert.equal(gen.nextNumber('ZZ', 2026), 'ZZ-2026-001');
 });
 
-test('email: greeting, summary rows and no em dashes', () => {
-  const e = gen.buildEmail(data(), 25950, profile(), 'Test Person');
+test('email: a short letter with greeting, one line and sign-off, no em dashes', () => {
+  const e = gen.buildEmail(data(), 25950, profile(), 'Test <Person>');
   assert.equal(e.subject, 'Invoice AL-2026-001 - Site <v2>');
-  assert.match(e.text, /^Hi Jane,/);
-  assert.match(e.text, /Amount due: £259\.50/);
-  assert.match(e.text, /Payment due: 19 November 2026/);
+  assert.equal(e.text, 'Dear Jane,\n\nPlease find attached invoice AL-2026-001 for £259.50, due 19 November 2026.\n\nBest,\nTest <Person>');
+  assert.equal(e.html, '<p>Dear Jane,</p><p>Please find attached invoice AL-2026-001 for £259.50, due 19 November 2026.</p><p>Best,<br>Test &lt;Person&gt;</p>');
   assert.ok(!e.text.includes('—') && !e.html.includes('—'));
-  assert.ok(e.html.includes('Site &lt;v2&gt;'));
+  assert.match(gen.buildEmail({ ...data(), bill_to: '' }, 25950, profile(), 'T').text, /^Hello,\n/);
+});
+
+test('email: wording follows the document language, every kind, no em dashes', () => {
+  const kinds = [
+    [{ ...data() }, 25950], [{ ...data(), kind: 'quote', number: 'Q-1' }, 25950], [{ ...data(), kind: 'credit', number: 'CN-1', credit_for: 'AL-2026-001' }, -5000],
+    [{ ...data(), kind: 'receipt', number: 'R-1', receipt_for: 'AL-2026-001', received: [{ date: '2026-11-04', amount: 10000, method: '' }], invoice_total: 25950, credited: 0 }, 25950],
+  ];
+  const seen = new Set();
+  for (const lang of ['en', 'es', 'fr', 'de']) {
+    const config = { ...profile(), LANGUAGE: lang };
+    const mails = kinds.map(([d, total]) => gen.buildEmail(d, total, config, 'Test Person'));
+    for (let level = 1; level <= 3; level += 1) mails.push(gen.buildReminder(data(), 6000, config, 'Test Person', { level, dueISO: '2026-11-19', daysOverdue: 30 }));
+    for (const m of mails) {
+      assert.ok(!/[—{}]|undefined/.test(m.text + m.subject), `${lang}: ${m.text}`);
+      assert.ok(m.text.endsWith('\nTest Person'));
+      seen.add(m.text);
+    }
+  }
+  assert.equal(seen.size, 28);
+  assert.match(gen.buildEmail(data(), 25950, { ...profile(), LANGUAGE: 'de' }, 'T').text, /^Hallo Jane,\n\nanbei die Rechnung AL-2026-001 .*19\. November 2026/);
 });
 
 test('profile store: sensitive values masked outward, kept when the mask comes back, file is 0600', async () => {
@@ -222,6 +241,81 @@ test('update watcher fires once, only after changed files stay still', async () 
   stop();
 });
 
+test('logo shows in the invoice header only when set, and only known file names validate', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  const dot = 'data:image/png;base64,AAAA';
+  assert.ok(invoiceHTML(data(), { ...profile(), LOGO_DATA: dot }).includes(`class="logo" alt="" src="${dot}"`));
+  assert.ok(!invoiceHTML(data(), profile()).includes('class="logo"'));
+  assert.equal(cfg.validate({ LOGO: 'logo.svg' }), null);
+  assert.match(cfg.validate({ LOGO: '../secret.png' }), /logo/i);
+});
+
+test('hidden form fields: project row and email wording drop out, unknown fields are refused', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  const noProject = { ...data(), project: '' };
+  assert.ok(invoiceHTML(noProject, { ...profile(), FORM_HIDE: 'project' }).indexOf('Project:') === -1);
+  assert.ok(invoiceHTML(noProject, profile()).includes('Project:'));
+  const e = gen.buildEmail(noProject, 25950, profile(), 'Test Person');
+  assert.equal(e.subject, 'Invoice AL-2026-001');
+  assert.match(e.text, /Please find attached invoice AL-2026-001 for/);
+  assert.ok(!e.text.includes('Site'));
+  assert.equal(cfg.validate({ FORM_HIDE: 'address,project' }), null);
+  assert.match(cfg.validate({ FORM_HIDE: 'number' }), /form field/i);
+});
+
+test('bold and compact styles, text size and the closing line change the invoice', () => {
+  const { invoiceHTML } = require('../src/invoice');
+  const base = { ...profile(), ACCENT: '7C5CFF' };
+  const bold = invoiceHTML(data(), { ...base, STYLE: 'bold' });
+  const compact = invoiceHTML(data(), { ...base, STYLE: 'compact' });
+  assert.ok(bold.includes('.head { background: #7C5CFF') && bold.includes('nth-child(even)'));
+  assert.ok(!compact.includes('7C5CFF') && compact.includes('font-size: 17pt'));
+  assert.ok(invoiceHTML(data(), { ...base, TEXT_SIZE: 'small' }).includes('9.5pt/'));
+  assert.ok(invoiceHTML(data(), { ...base, TEXT_SIZE: 'large' }).includes('11.5pt/'));
+  assert.ok(invoiceHTML(data(), base).includes('10.5pt/'));
+  assert.ok(invoiceHTML(data(), base).includes('Thanks,<br>Test'));
+  assert.ok(invoiceHTML(data(), { ...base, CLOSING_NOTE: 'Many <thanks>,' }).includes('Many &lt;thanks&gt;,<br>Test'));
+  assert.equal(cfg.validate({ STYLE: 'bold', TEXT_SIZE: 'large' }), null);
+  assert.match(cfg.validate({ TEXT_SIZE: 'huge' }), /text size/i);
+  assert.match(cfg.validate({ CLOSING_NOTE: 'x'.repeat(81) }), /80/);
+});
+
+test('languages: every language covers every English key, with the same placeholders', () => {
+  const i18n = require('../src/i18n');
+  const en = i18n.DICTS.en;
+  for (const { code } of i18n.LANGUAGES) {
+    const dict = i18n.DICTS[code];
+    for (const key of Object.keys(en)) {
+      assert.ok(typeof dict[key] === 'string' && dict[key] !== '', `${code} is missing ${key}`);
+      assert.deepEqual((dict[key].match(/\{\w+\}/g) || []).sort(), (en[key].match(/\{\w+\}/g) || []).sort(), `${code} ${key} placeholders`);
+    }
+    assert.deepEqual(Object.keys(dict).filter((k) => !(k in en)), [], `${code} has keys English lacks`);
+  }
+  assert.equal(i18n.translator('xx')('save'), 'Save');
+  // Expense categories and accent colours are stored in English and labelled by key.
+  const { CATEGORIES } = require('../src/expenses');
+  CATEGORIES.forEach((c, i) => assert.equal(en[`cat_${i}`], c));
+  assert.equal(en.cat_9, undefined);
+  for (const a of cfg.ACCENTS) assert.equal(en[`acc_${a.name}`], a.name);
+  assert.equal(i18n.translator('de')('hours_n', { n: 3 }), '3 Stunden');
+});
+
+test('languages: dates are shown in the chosen language but stored in English, and the invoice follows the setting', () => {
+  const i18n = require('../src/i18n');
+  const { invoiceHTML } = require('../src/invoice');
+  assert.equal(i18n.localLong('6 November 2026', 'es'), '6 de noviembre de 2026');
+  assert.equal(i18n.localLong('6 November 2026', 'de'), '6. November 2026');
+  assert.equal(i18n.localLong('1 March 2026', 'fr'), '1 mars 2026');
+  assert.equal(i18n.localLong('not a date', 'fr'), 'not a date');
+  const fr = invoiceHTML(data(), { ...profile(), LANGUAGE: 'fr' });
+  assert.ok(fr.includes('FACTURE') && fr.includes('Date de facture :') && fr.includes('5 novembre 2026') && fr.includes('Échéance de paiement :'));
+  assert.ok(fr.includes('19 novembre 2026 (14 jours)') && fr.includes('lang="fr"'));
+  assert.ok(invoiceHTML({ ...data(), kind: 'quote' }, { ...profile(), LANGUAGE: 'es' }).includes('PRESUPUESTO'));
+  assert.ok(invoiceHTML(data(), profile()).includes('INVOICE'));
+  assert.equal(cfg.validate({ LANGUAGE: 'de' }), null);
+  assert.match(cfg.validate({ LANGUAGE: 'xx' }), /language/i);
+});
+
 // ---------- accounting features ----------
 const acc = require('../src/accounts');
 const { toCSV } = require('../src/csv');
@@ -264,7 +358,7 @@ test('credit notes reduce the balance of the invoice they name, and void documen
   assert.equal(effectiveStatus(credit), 'credit');
   assert.equal(effectiveStatus(entry({ kind: 'quote', status: 'sent', dueISO: '2020-01-01' }), '2026-11-05'), 'sent');
   assert.equal(effectiveStatus(entry({ kind: 'quote', convertedTo: 'X' })), 'converted');
-  assert.equal(effectiveStatus(entry({ totalPence: 2500 }), '2026-11-05', 2500), 'paid');
+  assert.equal(effectiveStatus(entry({ totalPence: 2500 }), '2026-11-05', 2500), 'credited');
 });
 
 test('csv: quotes, newlines and formula-looking text are made safe, numbers keep 2 decimals', () => {
@@ -382,18 +476,28 @@ test('documents: quote and credit note layouts, invoice layout unchanged', () =>
 test('emails: quote, credit note and the three reminders', () => {
   const q = gen.buildEmail({ ...data(), kind: 'quote', number: 'QAL-2026-001' }, 25950, profile(), 'Test Person');
   assert.equal(q.subject, 'Quote QAL-2026-001 - Site <v2>');
-  assert.match(q.text, /Valid until: 5 December 2026/);
+  assert.match(q.text, /Please find attached quote QAL-2026-001 for £259\.50, valid until 5 December 2026\./);
   const c = gen.buildEmail({ ...data(), kind: 'credit', number: 'CN-1', credit_for: 'AL-2026-001' }, -5000, profile(), 'Test Person');
-  assert.match(c.text, /Credit: £50\.00/);
-  assert.match(c.text, /For invoice: AL-2026-001/);
+  assert.match(c.text, /Please find attached credit note CN-1 for £50\.00 against invoice AL-2026-001\./);
   const opts = (level) => ({ level, dueISO: '2026-11-19', daysOverdue: 30 });
   const r1 = gen.buildReminder(data(), 6000, profile(), 'Test Person', opts(1));
   const r3 = gen.buildReminder(data(), 6000, profile(), 'Test Person', opts(3));
   assert.equal(r1.subject, 'Reminder: invoice AL-2026-001');
   assert.equal(r3.subject, 'Final reminder: invoice AL-2026-001');
-  assert.match(r1.text, /Amount outstanding: £60\.00/);
+  assert.match(r1.text, /A reminder that invoice AL-2026-001 for £60\.00 is now overdue\./);
   assert.match(r3.text, /30 days overdue/);
   for (const e of [q, c, r1, r3]) assert.ok(!e.text.includes('—') && !e.html.includes('—'));
+});
+
+test('a reminder with no project still reads, default or custom', () => {
+  const opts = { level: 1, dueISO: '2026-11-19', daysOverdue: 3 };
+  const noProject = { ...data(), project: '' };
+  const r = gen.buildReminder(noProject, 6000, profile(), 'Test Person', opts);
+  assert.match(r.text, /invoice AL-2026-001 for £60\.00 is now overdue/);
+  const custom = { ...profile(), REMINDER_1: 'Invoice {number} for {project} is late ($& {project}).' };
+  const c = gen.buildReminder(noProject, 6000, custom, 'Test Person', opts);
+  assert.match(c.text, /Invoice AL-2026-001 is late \(\$& \)\./);
+  assert.ok(!c.text.includes('undefined'));
 });
 
 test('an overpayment can come back as a credit note draft with no PDF', () => {
@@ -405,8 +509,61 @@ test('an overpayment can come back as a credit note draft with no PDF', () => {
   assert.equal(draft.total, '-£25.50');
   assert.equal(draft.data.credit_for, 'AL-2026-001');
   assert.equal(draft.data.date, '20 November 2026');
-  assert.equal(acc.creditsByNumber([e, draft]).get('AL-2026-001'), 2550);
+  assert.equal(draft.refund, true);
+  // A refund note hands money back: it is not credit against the bill.
+  assert.equal(acc.creditsByNumber([e, draft]).get('AL-2026-001'), undefined);
+  assert.equal(acc.refundsByNumber([e, draft]).get('AL-2026-001'), 2550);
   const paid = { ...e, status: 'sent', payments: [{ id: 'p', date: '2026-11-20', amount: 12550, method: 'Cash' }] };
   assert.equal(acc.balancePence(paid), 0);
   assert.equal(acc.settle(paid, 0, '2026-11-20').status, 'paid');
+});
+
+test('receipt sums: credit comes off the bill, refunds are listed apart from it', () => {
+  const sums = (paid, credited, refunded = 0) => gen.receiptSums({ invoice_total: 40000, credited, refunded, received: [{ date: '2026-11-01', amount: paid, method: 'Cash' }] });
+  assert.deepEqual(sums(36000, 4000), { ...sums(36000, 4000), credited: 4000, balance: 0, overpaid: 0 });
+  assert.deepEqual(sums(40000, 4000, 4000), { ...sums(40000, 4000, 4000), refunded: 4000, balance: 0, overpaid: 0 });
+  assert.deepEqual(sums(41000, 4000, 4000), { ...sums(41000, 4000, 4000), balance: 0, overpaid: 1000 });
+  assert.deepEqual(sums(10000, 0), { ...sums(10000, 0), balance: 30000, overpaid: 0 });
+});
+
+test('overpaid: the surplus counts once, with or without its refund note', () => {
+  const e = entry({ totalPence: 48000, payments: [{ id: 'p', date: '2026-11-09', amount: 50000, method: 'Cash' }] });
+  assert.equal(acc.surplusPence(e, 0, 0), 2000);
+  assert.equal(acc.surplusPence(e, 0, 2000), 0);
+  assert.equal(acc.balancePence(e, 0), 0);
+  const draft = acc.creditDraft(e, 2000, 'CNAL-2026-002', '2026-11-09');
+  const refunds = acc.refundsByNumber([e, draft]).get(e.number) || 0;
+  assert.equal(acc.surplusPence(e, acc.creditsByNumber([e, draft]).get(e.number) || 0, refunds), 0);
+  assert.equal(effectiveStatus({ ...e, ...acc.settle(e, 0, '2026-11-09') }, '2026-11-09', 0), 'paid');
+  assert.equal(acc.surplusPence({ ...e, voided: true }, 0, 0), 0);
+});
+
+test('credited: a credit note that covers the whole invoice reads Credited, not Paid', () => {
+  const e = entry({ totalPence: 10000, payments: [] });
+  assert.equal(effectiveStatus(e, '2026-11-09', 10000), 'credited');
+  assert.equal(effectiveStatus({ ...e, payments: [{ id: 'p', date: '2026-11-09', amount: 4000, method: 'Cash' }] }, '2026-11-09', 6000), 'paid');
+  assert.equal(effectiveStatus(e, '2026-11-09', 4000), 'sent');
+});
+
+test('support link opens the revolut.me page', () => {
+  const { SUPPORT_URL } = require('../src/support');
+  assert.equal(SUPPORT_URL, 'https://revolut.me/jackmaclay');
+});
+
+test('languages: every key the window asks for exists in English', () => {
+  const { DICTS } = require('../src/i18n');
+  const src = ['renderer.js', 'index.html'].map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+  // Any key-shaped string counts, so keys kept in tables like STATUS_TAG are covered too. A string that only
+  // starts a key ('rem_' + n, `${key}_one`) is built at run time and is fine.
+  const keys = new Set([...src.matchAll(/'([a-z]+_[a-z0-9_]*)'/g), ...src.matchAll(/data-t="([a-z0-9_]+)"/g)].map((m) => m[1]));
+  const known = Object.keys(DICTS.en);
+  assert.deepEqual([...keys].filter((k) => !(k in DICTS.en) && !known.some((x) => x.startsWith(k))), []);
+});
+
+test('copy email: one clipboard item with the letter as HTML and plain text, no file', async () => {
+  const { copyEmail } = require('../src/clipboard');
+  let written;
+  class Item { constructor(parts) { this.parts = parts; } }
+  await copyEmail({ html: '<p>Hi</p>', text: 'Hi', pdf: '/x/AL-1.pdf' }, { clipboard: { write: async (items) => { written = items; } }, ClipboardItem: Item });
+  assert.deepEqual(written.map((x) => x.parts), [{ 'text/html': '<p>Hi</p><br><br>', 'text/plain': 'Hi\n\n' }]);
 });

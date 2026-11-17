@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { FIELDS } = require('./config');
+const { translator, localLong } = require('./i18n');
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const INVOICES = path.join(os.homedir(), 'Documents', 'Work', 'Invoices');
@@ -38,8 +39,23 @@ const present = (v) => v !== undefined && v !== null && String(v).trim() !== '';
 // A client can carry its own payment terms; the profile's terms are the fallback.
 const termsOf = (data, config) => (present(data.terms) ? String(data.terms) : String(config.PAYMENT_TERMS_DAYS || '')).trim();
 const QUOTE_VALID_DAYS = 30;
-const KINDS = ['invoice', 'quote', 'credit'];
-const kindWord = (kind) => ({ quote: 'Quote', credit: 'Credit note' }[kind] || 'Invoice');
+// Fields left off a document. Its own choice (data.hide, from the form's tick boxes) wins; documents made
+// before that existed follow the Settings default.
+const hiddenOf = (data, config = {}) => String(data && data.hide !== undefined && data.hide !== null ? data.hide : (config.FORM_HIDE || '')).split(',').map((k) => k.trim()).filter(Boolean);
+const KINDS = ['invoice', 'quote', 'credit', 'receipt'];
+const kindWord = (kind) => ({ quote: 'Quote', credit: 'Credit note', receipt: 'Receipt' }[kind] || 'Invoice');
+
+// A receipt carries a copy of its invoice's payments (data.received, whole pence) and what the invoice came to.
+function receiptSums(data) {
+  const received = Array.isArray(data.received) ? data.received : [];
+  const paid = received.reduce((a, p) => a + (Number(p.amount) || 0), 0);
+  const total = Number(data.invoice_total) || 0;
+  // Credit notes take money off the bill; refund notes hand an overpayment back and are listed apart.
+  const credited = Number(data.credited) || 0;
+  const refunded = Number(data.refunded) || 0;
+  const owed = Math.max(0, total - credited);
+  return { received, paid, total, credited, refunded, balance: Math.max(0, owed - paid), overpaid: Math.max(0, paid - owed - refunded) };
+}
 
 function buildLines(lines) {
   const rows = [];
@@ -68,7 +84,7 @@ function paymentExtras(data, config) {
   if (days && issued) {
     const due = new Date(issued);
     due.setDate(due.getDate() + Number(days));
-    extras.push(['Payment due:', `${longDate(due)} (${days} days)`]);
+    extras.push(['Payment due:', `${longDate(due)} (${days} ${Number(days) === 1 ? 'day' : 'days'})`]);
   }
   return extras;
 }
@@ -114,6 +130,9 @@ async function generate(data, config, { outDir, render } = {}) {
   return { docx: null, pdf };
 }
 
+// The project is optional (it can be switched off in Settings), so emails leave it out when empty.
+const forProject = (data) => (present(data.project) ? ` for ${data.project}` : '');
+
 const firstName = (billTo) => (billTo.split(',')[0].trim().split(/\s+/)[0]) || 'there';
 
 // Valid-until date for a quote, as a long date.
@@ -124,53 +143,41 @@ function validUntil(data) {
   return longDate(issued);
 }
 
-function emailCard({ badge, greeting, intro, rows, close, sender }) {
-  const cell = 'padding:14px 18px;border-bottom:1px solid #E8E6F0;';
-  const table = rows.map(([k, v]) => `<tr><td style="${cell}color:#6F6B80;font-size:13px;">${escapeXml(k)}</td>`
-    + `<td style="${cell}text-align:right;font-weight:600;">${escapeXml(v)}</td></tr>`).join('');
-  const html = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px;">'
-    + '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;border-radius:16px;border:1px solid #E8E6F0;border-top:4px solid #7C5CFF;">'
-    + `<tr><td style="padding:28px 32px 8px;" valign="middle"><span style="font-size:18px;font-weight:800;letter-spacing:-0.02em;color:#7C5CFF;">${escapeXml(sender)}</span></td>`
-    + `<td style="padding:28px 32px 8px;" valign="middle" align="right"><span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#7C5CFF1A;color:#7C5CFF;font-size:12px;font-weight:600;letter-spacing:0.02em;">${escapeXml(badge)}</span></td></tr>`
-    + '<tr><td colspan="2" style="padding:16px 32px 32px;font-size:15px;line-height:1.6;">'
-    + `<p style="margin-top:0;">${escapeXml(greeting)}</p><p>${escapeXml(intro)}</p>`
-    + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:20px 0;border:1px solid #E8E6F0;border-radius:12px;">${table}</table>`
-    + `<p>${escapeXml(close)}</p><p style="margin-bottom:0;">Thanks,<br>${escapeXml(sender)}</p></td></tr></table></td></tr></table>`;
-  const text = [greeting, '', intro, '', ...rows.map(([k, v]) => `${k}: ${v}`), '', close, '', 'Thanks,', sender].join('\n');
+// Every email is a short letter: greeting, one line, sign-off. The PDF carries the detail. Wording follows the
+// document language (`config.LANGUAGE`). The send-email branch reuses buildEmail and buildReminder as they are.
+function emailCard({ greeting, line, close, sender }) {
+  const html = [greeting, line].map((p) => `<p>${escapeXml(p)}</p>`).join('') + `<p>${escapeXml(close)}<br>${escapeXml(sender)}</p>`;
+  const text = [greeting, '', line, '', close, sender].join('\n');
   return { html, text };
+}
+
+function letterParts(data, config) {
+  const t = translator(config && config.LANGUAGE);
+  const name = String(data.bill_to || '').trim() ? firstName(data.bill_to) : '';
+  const date = (iso) => (iso ? localLong(longDate(new Date(`${iso}T12:00:00`)), config && config.LANGUAGE) : '');
+  return { t, greeting: name && name !== 'there' ? t('em_dear', { name }) : t('em_hello'), close: t('em_best'), date };
 }
 
 function buildEmail(data, total, config, sender) {
   setCurrency(config.CURRENCY);
   const kind = KINDS.includes(data.kind) ? data.kind : 'invoice';
-  const greeting = `Hi ${firstName(data.bill_to)},`;
-  let card;
+  const { t, greeting, close, date } = letterParts(data, config);
+  const number = data.number;
+  let line;
   if (kind === 'quote') {
-    card = {
-      badge: 'QUOTE', intro: `Please find quote ${data.number} for ${data.project} attached.`,
-      rows: [['Quote', data.number], ['Project', data.project], ['Total', money(total)], ['Valid until', validUntil(data)]],
-      close: 'Let me know if you would like to go ahead and I will turn it into an invoice.',
-    };
+    line = t('em_quote', { number, total: money(total), date: localLong(validUntil(data), config.LANGUAGE) });
   } else if (kind === 'credit') {
-    const rows = [['Credit note', data.number]];
-    if (present(data.credit_for)) rows.push(['For invoice', data.credit_for]);
-    rows.push(['Project', data.project], ['Credit', money(Math.abs(total))]);
-    card = {
-      badge: 'CREDIT NOTE', intro: `Please find credit note ${data.number} for ${data.project} attached.`, rows,
-      close: 'This reduces the amount you owe me.',
-    };
+    const credit = money(Math.abs(total));
+    line = present(data.credit_for) ? t('em_credit', { number, credit, invoice: data.credit_for }) : t('em_credit_plain', { number, credit });
+  } else if (kind === 'receipt') {
+    const r = receiptSums(data);
+    line = r.balance ? t('em_receipt_part', { amount: money(r.paid), balance: money(r.balance), invoice: data.receipt_for || '' }) : t('em_receipt', { amount: money(r.paid) });
   } else {
-    const extras = Object.fromEntries(paymentExtras(data, config).map(([l, v]) => [l.replace(/:$/, ''), v]));
-    const rows = [['Invoice', data.number], ['Project', data.project], ['Amount due', money(total)]];
-    if (extras['Payment due']) rows.push(['Payment due', extras['Payment due'].split(' (')[0]]);
-    rows.push(['Payment reference', data.number]);
-    card = {
-      badge: 'INVOICE', intro: `Please find invoice ${data.number} for ${data.project} attached.`, rows,
-      close: 'Bank details are on the invoice. Please use the invoice number as the payment reference.',
-    };
+    const due = date(dueISO(data, config));
+    line = due ? t('em_invoice', { number, total: money(total), date: due }) : t('em_invoice_plain', { number, total: money(total) });
   }
-  const { html, text } = emailCard({ ...card, greeting, sender });
-  return { subject: `${kindWord(kind)} ${data.number} - ${data.project}`, html, text };
+  const { html, text } = emailCard({ greeting, line, close, sender });
+  return { subject: `${t(`k_${kind}`)} ${number}${present(data.project) ? ` - ${data.project}` : ''}`, html, text };
 }
 
 // Overdue chasing. Level 1 is friendly, 2 asks for a date, 3 is the final reminder.
@@ -178,28 +185,19 @@ const REMINDER_DAYS = [1, 8, 22];
 function buildReminder(data, balance, config, sender, { level = 1, dueISO: due = '', daysOverdue = 0 } = {}) {
   setCurrency(config.CURRENCY);
   const lvl = Math.min(3, Math.max(1, level));
+  const { t, greeting, close } = letterParts(data, config);
   const dueText = due ? longDate(new Date(`${due}T12:00:00`)) : '';
-  const was = dueText ? ` was due on ${dueText}` : ' is now overdue';
-  const lead = [
-    `Just a quick reminder that invoice ${data.number} for ${data.project}${was}. If you have already paid, please ignore this and thank you.`,
-    `I am following up on invoice ${data.number} for ${data.project}, which${was} and is still unpaid. Could you let me know when I can expect payment?`,
-    `This is a final reminder about invoice ${data.number} for ${data.project}. It${dueText ? ` was due on ${dueText} and` : ''} is now ${daysOverdue || 'several'} days overdue. Please arrange payment this week, or tell me if there is a problem.`,
-  ][lvl - 1];
+  const days = daysOverdue ? t(daysOverdue === 1 ? 'days_one' : 'days_n', { n: daysOverdue }) : t('days_n', { n: '' }).trim();
   const custom = String((config && config[`REMINDER_${lvl}`]) || '').trim();
-  const fill = (t) => t.replace(/\{number\}/g, data.number).replace(/\{project\}/g, data.project).replace(/\{due\}/g, dueText).replace(/\{days\}/g, String(daysOverdue || 'several'));
-  const rows = [['Invoice', data.number], ['Project', data.project], ['Amount outstanding', money(balance)]];
-  if (dueText) rows.push(['Was due', dueText]);
-  rows.push(['Payment reference', data.number]);
-  const subject = [`Reminder: invoice ${data.number}`, `Overdue: invoice ${data.number}`, `Final reminder: invoice ${data.number}`][lvl - 1];
-  const { html, text } = emailCard({
-    badge: lvl === 3 ? 'FINAL REMINDER' : 'REMINDER', greeting: `Hi ${firstName(data.bill_to)},`, intro: custom ? fill(custom) : lead, rows,
-    close: 'Bank details are on the invoice. Please use the invoice number as the payment reference.', sender,
-  });
-  return { subject, html, text };
+  // With no project, " for {project}" goes as a whole so the sentence still reads.
+  const fill = (s) => s.replace(/\{number\}/g, data.number).replace(/ for \{project\}/g, () => forProject(data)).replace(/\{project\}/g, () => data.project || '').replace(/\{due\}/g, dueText).replace(/\{days\}/g, String(daysOverdue || 'several'));
+  const line = custom ? fill(custom) : t(`em_remind_${lvl}`, { number: data.number, balance: money(balance), days });
+  const { html, text } = emailCard({ greeting, line, close, sender });
+  return { subject: t(`em_subj_${lvl}`, { number: data.number }), html, text };
 }
 
 module.exports = {
   FIELDS, setCurrency, money, longDate, slug, buildLines, nextNumber, generate, buildEmail,
   paymentExtras, outRoot, firstName, parseLongDate, dueISO, isoDate, buildReminder, REMINDER_DAYS, validUntil, termsOf,
-  KINDS, kindWord, QUOTE_VALID_DAYS,
+  KINDS, kindWord, QUOTE_VALID_DAYS, receiptSums, hiddenOf,
 };

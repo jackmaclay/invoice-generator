@@ -18,7 +18,7 @@ const slim = (e) => ({
   id: e.id, number: e.number, kind: e.kind, client: e.billTo, project: e.project, date: e.date, total: e.total, status: e.effective,
   balance: e.balanceText, due: e.dueISO || null, overdueDays: e.overdueDays, voided: !!e.voided, pdf: e.pdf || null, recurringId: e.recurringId || null,
 });
-const entryOut = (e) => ({ ...slim(e), balancePence: e.balance, totalPence: e.totalPence, paid: e.paidText, credited: e.creditedText, payments: e.payments, reminders: e.reminders || [], data: e.data });
+const entryOut = (e) => ({ ...slim(e), balancePence: e.balance, totalPence: e.totalPence, paid: e.paidText, credited: e.creditedText, overpaid: e.overpaidText, payments: e.payments, reminders: e.reminders || [], data: e.data });
 
 const TOOLS = [
   { name: 'doctor', description: 'Check the app can see the profile and data. Reports what is set, never the values.', props: {}, run: (a, { ops }) => ops.doctor() },
@@ -28,8 +28,8 @@ const TOOLS = [
     run: (a, { ops }) => ({ number: ops.nextNumber(a.client ? ops.suggestPrefix(a.kind || 'invoice', a.client) : (a.prefix || 'INV')) }),
   },
   {
-    name: 'list', description: 'List invoices, quotes and credit notes, newest first.',
-    props: { status: str('draft, sent, part-paid, paid or overdue'), kind: str('invoice, quote or credit'), client: str('Part of the client name') },
+    name: 'list', description: 'List invoices, quotes, credit notes and receipts, newest first.',
+    props: { status: str('draft, sent, part-paid, paid or overdue'), kind: str('invoice, quote, credit or receipt'), client: str('Part of the client name') },
     run: (a, { ops }) => {
       let items = ops.list().items;
       if (a.status) items = items.filter((e) => e.effective === a.status);
@@ -41,13 +41,14 @@ const TOOLS = [
   { name: 'show', description: 'One document in full: lines, payments, reminders, balance.', props: { id: ID }, required: ['id'], positional: ['id'], run: (a, { ops }) => ({ item: entryOut(ops.show(a.id)) }) },
   {
     name: 'create',
-    description: 'Make an invoice, quote or credit note and save its PDF. Only bill_to, project and lines are needed; number, date, address, rate and terms are filled in from the client and profile. Credit note lines use positive numbers and credit_for names the invoice.',
+    description: 'Make an invoice, quote or credit note and save its PDF. Only bill_to, project and lines are needed (project is optional when the Project field is switched off in Settings); number, date, address, rate and terms are filled in from the client and profile. Credit note lines use positive numbers and credit_for names the invoice.',
     props: {
       bill_to: str('Client, e.g. "Jane Smith, Acme Ltd" (name, then company)'), project: str('Project or description'), lines: LINES,
       kind: str('invoice (default), quote or credit'), number: str('Leave out to use the next free number'), date: str('YYYY-MM-DD, default today'),
-      bill_to_address: str('Defaults to the saved client address'), terms: str('Payment terms in days'), credit_for: str('Invoice number a credit note applies to'), dry_run: DRY,
+      bill_to_address: str('Defaults to the saved client address'), terms: str('Payment terms in days'), credit_for: str('Invoice number a credit note applies to'),
+      hide: str('Leave fields off this document only: address and/or project, comma-separated. Default: the Settings choice'), dry_run: DRY,
     },
-    required: ['bill_to', 'project', 'lines'], body: 'spread',
+    required: ['bill_to', 'lines'], body: 'spread', // ops.check asks for a project unless Settings hides that field
     run: async (a, { ops }) => {
       const { dry_run: dry, ...doc } = a;
       const r = await ops.create(doc, { dryRun: !!dry });
@@ -76,6 +77,11 @@ const TOOLS = [
     },
     required: ['id', 'amount'], positional: ['id'],
     run: (a, { ops }) => { ops.addPayment(a.id, a, { allowOver: !!(a.allow_over || a.credit_note), creditNote: !!a.credit_note }); return { item: slim(ops.show(a.id)) }; },
+  },
+  {
+    name: 'receipt', description: 'Make a receipt PDF for the payments on an invoice. Run it again after another payment to update the same receipt.',
+    props: { id: ID }, required: ['id'], positional: ['id'],
+    run: async (a, { ops }) => { const r = await ops.makeReceipt(a.id); return { item: slim(r.entry), pdf: r.entry.pdf, email: { subject: r.email.subject, text: r.email.text } }; },
   },
   {
     name: 'pay_remove', description: 'Remove a recorded payment (ids are in show).', props: { id: ID, payment_id: str('Payment id') }, required: ['id', 'payment_id'], positional: ['id', 'payment_id'],

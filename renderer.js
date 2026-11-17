@@ -17,18 +17,48 @@ const isoFromDMY = (s) => { const [d, m, y] = s.split('/'); return y ? `${y}-${m
 const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
 const addDays = (s, n) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return iso(d); };
 const tail = (v) => (v ? '••••' + String(v).slice(-2) : '');
+const hides = (key) => String(S.values.FORM_HIDE || '').split(',').includes(key);
 const company = (billTo) => String(billTo).split(',').pop().trim();
 const pm = (pence) => (pence < 0 ? '-' : '') + gbp(Math.abs(pence) / 100);
-const KIND_WORD = { invoice: 'Invoice', quote: 'Quote', credit: 'Credit note' };
-const STATUS_TAG = { part: ['Part paid', 'blue'], void: ['Void', ''], credit: ['Credit', ''], converted: ['Converted', ''], overdue: ['Overdue', 'red'], paid: ['Paid', 'green'], sent: ['Sent', 'orange'] };
-const METHODS = ['Bank transfer', 'Cash', 'Card', 'Cheque', 'Other'];
+// Interface text comes from the main process (src/i18n.js) with English filling any gap.
+const t = (key, vars) => String((S.strings && S.strings[key]) ?? key).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? vars[k] : m));
+// Stored dates are English long dates; this only changes how they are shown.
+const shownLong = (text) => {
+  const m = /^(\d{1,2}) ([A-Za-z]+) (\d{4})$/.exec(String(text || '').trim());
+  return m && MONTHS.includes(m[2]) ? t('date_fmt', { d: Number(m[1]), m: t(`month_${MONTHS.indexOf(m[2]) + 1}`), y: m[3] }) : text;
+};
+const kindWord = (k) => t(`k_${k}`);
+const statusLabel = (s) => (['draft', 'sent', 'paid'].includes(s) ? t(`st_${s}`) : STATUS_TAG[s] ? t(STATUS_TAG[s][0]) : s);
+const STATUS_TAG = { part: ['tag_part', 'blue'], void: ['tag_void', ''], credit: ['tag_credit', ''], credited: ['tag_credited', ''], receipt: ['tag_receipt', ''], converted: ['tag_converted', ''], overdue: ['tag_overdue', 'red'], paid: ['tag_paid', 'green'], sent: ['tag_sent', 'orange'] };
+// Payment methods are stored in English; only the label is translated.
+const METHODS = [['Bank transfer', 'm_bank'], ['Cash', 'm_cash'], ['Card', 'm_card'], ['Cheque', 'm_cheque'], ['Other', 'm_other']];
+// Hover text for a status dot: what it means for this document, with the figures.
+function statusTip(e) {
+  const s = e.effective || e.status || 'draft';
+  const by = e.dueISO ? t('tip_by', { date: shownLong(longFromISO(e.dueISO)) }) : '';
+  const days = t(e.overdueDays === 1 ? 'days_one' : 'days_n', { n: e.overdueDays });
+  if (s === 'overdue') return t('tip_overdue', { days, balance: e.balanceText });
+  if (s === 'part') return t('tip_part', { paid: e.paidText, balance: e.balanceText, by });
+  if (s === 'sent') return e.kind === 'quote' ? t('tip_quote_sent') : t('tip_sent', { balance: e.balanceText, by });
+  if (s === 'paid') return e.overpaid > 0 ? t('tip_overpaid', { amount: e.overpaidText }) : t('tip_paid');
+  if (s === 'credited') return t('tip_credited');
+  if (s === 'void') return t('tip_void');
+  if (s === 'credit') return t('tip_credit');
+  if (s === 'receipt') return t('tip_receipt', { number: (e.data && e.data.receipt_for) || '' });
+  if (s === 'converted') return e.convertedTo ? t('tip_converted_to', { number: e.convertedTo }) : t('tip_converted');
+  return t('tip_draft');
+}
+// Copy email copies the text and, when there is a PDF, shows it in its folder.
+const copiedKey = (r) => (r.revealed ? 'copied_shown' : 'copied_subject');
+// A receipt whose invoice's payments have changed since it was made, or the invoice that has one.
+const staleMark = (e) => (e.receiptStale ? `<i class="dot stale" title="${esc(e.kind === 'receipt' ? t('tip_stale') : t('tip_stale_inv', { number: e.receipt }))}">!</i>` : '');
 // A sheet in the macOS style: grey Cancel, red or blue action, optional tickbox. Enter picks the safe button for a destructive action.
-function confirmDialog({ title, text = '', confirm = 'OK', danger = false, checkbox = '' }) {
+function confirmDialog({ title, text = '', confirm = t('ok'), cancel = t('cancel'), danger = false, checkbox = '' }) {
   return new Promise((resolve) => {
     const box = $('#modal');
     box.innerHTML = `<div class="sheet" role="alertdialog" aria-modal="true" aria-labelledby="m-title"><h2 id="m-title">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}
       ${checkbox ? `<label class="chk"><input type="checkbox" id="m-chk"><span>${esc(checkbox)}</span></label>` : ''}
-      <div class="actions"><button class="btn" id="m-cancel">Cancel</button><button class="btn ${danger ? 'red' : 'primary'}" id="m-ok">${esc(confirm)}</button></div></div>`;
+      <div class="actions"><button class="btn" id="m-cancel">${esc(cancel)}</button><button class="btn ${danger ? 'red' : 'primary'}" id="m-ok">${esc(confirm)}</button></div></div>`;
     box.hidden = false;
     const finish = (ok) => {
       const checked = !!($('#m-chk') && $('#m-chk').checked);
@@ -51,41 +81,64 @@ const shake = (el) => { if (!el) return; el.classList.remove('shake'); void el.o
 const clientFor = (billTo) => S.clients.find((c) => c.billTo.toLowerCase() === String(billTo || '').trim().toLowerCase()) || null;
 const prefixFor = (kind, base) => (kind === 'quote' ? 'Q' : kind === 'credit' ? 'CN' : '') + base;
 
-const FORM = { kind: 'invoice', fromQuote: null };
+// Windows and Linux have no glass sidebar or Quick Look, and Finder is called something else.
+const OS = api.platform === 'darwin' ? 'mac' : 'other';
+document.documentElement.dataset.os = OS;
+
+const FORM = { kind: 'invoice', fromQuote: null, hide: new Set() };
 const S = { period: null, view: 'new', id: null, values: {}, keepHistory: true, history: [], clients: [], emails: {}, ephemeral: null, nextTouched: false };
 
 const GROUPS = [
-  ['You', ['NAME', 'ADDRESS', 'EMAIL', 'PHONE']],
-  ['Tax', ['VAT_NUMBER', 'VAT_NOTE']],
-  ['Payment', ['ACCOUNT_NAME', 'ACCOUNT_NUMBER', 'SORT_CODE', 'PAYMENT_TERMS_DAYS', 'DEFAULT_RATE']],
+  ['g_you', ['NAME', 'ADDRESS', 'EMAIL', 'PHONE']],
+  ['g_tax', ['VAT_NUMBER', 'VAT_NOTE']],
+  ['g_payment', ['ACCOUNT_NAME', 'ACCOUNT_NUMBER', 'SORT_CODE', 'PAYMENT_TERMS_DAYS', 'DEFAULT_RATE']],
+  ['g_wording', ['CLOSING_NOTE']],
 ];
-const HINTS = { ADDRESS: 'Street, town, postcode', VAT_NOTE: 'VAT not applicable', PAYMENT_TERMS_DAYS: '14', DEFAULT_RATE: '20' };
+const hint = (k) => ({ PAYMENT_TERMS_DAYS: '14', DEFAULT_RATE: '20' }[k] ?? (S.strings && S.strings[`h_${k}`]) ?? '');
 
 // ---------- the invoice, drawn like the Word template ----------
 // ---------- sidebar ----------
 const find = (id) => S.history.find((e) => e.id === id) || (S.ephemeral && S.ephemeral.id === id ? S.ephemeral : null);
 
+function applyStatic() {
+  document.documentElement.lang = S.lang || 'en';
+  document.querySelectorAll('[data-t]').forEach((el) => { el.textContent = t(el.dataset.t); });
+  $('#toast-x').setAttribute('aria-label', t('dismiss'));
+  $('#toast-x').title = t('dismiss');
+  $('#nav-settings').title = t('settings');
+}
+
 function renderSide() {
+  applyStatic();
   for (const v of ['new', 'overview', 'overdue', 'expenses', 'clients', 'recurring', 'settings']) $(`#nav-${v}`).classList.toggle('on', S.view === v);
   const late = S.history.filter((e) => e.effective === 'overdue').length;
   const review = S.history.filter((e) => e.recurringId && !e.pdf && !e.voided).length;
-  for (const [id, n] of [['#b-overdue', late], ['#b-recurring', review]]) { $(id).hidden = !n; $(id).textContent = n; }
+  for (const [id, n, key] of [['#b-overdue', late, 'badge_overdue'], ['#b-recurring', review, 'badge_review']]) {
+    $(id).hidden = !n; $(id).textContent = n; $(id).title = t(n === 1 ? `${key}_one` : `${key}_n`, { n });
+  }
   const who = (S.values.NAME || '').trim();
-  $('#who').textContent = who || 'Settings';
+  $('#who').textContent = who || t('settings');
   $('#av').textContent = (who[0] || 'S').toUpperCase();
   $('#hist-label').hidden = !S.keepHistory;
   const box = $('#history');
   if (!S.keepHistory) { box.innerHTML = ''; return; }
-  if (!S.history.length) { box.innerHTML = '<div class="empty-h">No invoices yet</div>'; return; }
+  if (!S.history.length) { box.innerHTML = `<div class="empty-h">${t('no_invoices')}</div>`; return; }
   const groups = new Map();
   for (const e of S.history) {
     const key = company(e.billTo);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(e);
   }
-  box.innerHTML = [...groups].map(([name, items]) => `<div class="group-h">${esc(name)}</div>` + items.map((e) =>
-    `<button class="row${S.view === 'detail' && S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}"><span class="rn${e.voided ? ' void' : ''}">${esc(e.number)}</span>`
-    + `<span class="rp${e.voided ? ' void' : ''}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}" title="${e.effective}"></i>` : ''}${esc(e.total)}</span></button>`).join('')).join('');
+  // A receipt or credit note sits under the invoice it belongs to, joined by a small tree line.
+  const parentOf = (e) => (e.data && ((e.kind === 'receipt' && e.data.receipt_for) || (e.kind === 'credit' && e.data.credit_for))) || '';
+  const invoices = new Set(S.history.filter((e) => (e.kind || 'invoice') === 'invoice').map((e) => e.number));
+  const kids = new Map();
+  for (const e of S.history) { const p = parentOf(e); if (p && invoices.has(p)) { if (!kids.has(p)) kids.set(p, []); kids.get(p).push(e); } }
+  const nested = (e) => { const p = parentOf(e); return !!p && invoices.has(p); };
+  const withKids = (e) => [[e, '']].concat((kids.get(e.number) || []).map((k, i, all) => [k, i === all.length - 1 ? ' child last' : ' child']));
+  box.innerHTML = [...groups].filter(([, items]) => items.some((e) => !nested(e))).map(([name, items]) => `<div class="group-h">${esc(name)}</div>` + items.filter((e) => !nested(e)).flatMap(withKids).map(([e, cls]) =>
+    `<button class="row${cls}${S.view === 'detail' && S.id === e.id ? ' on' : ''}" data-id="${esc(e.id)}"><span class="rn${e.voided ? ' void' : ''}">${esc(e.number)}</span>`
+    + `<span class="rp${e.voided ? ' void' : ''}" title="${esc(statusTip(e))}">${e.effective && e.effective !== 'draft' ? `<i class="dot ${e.effective}"></i>` : ''}${staleMark(e)}${esc(e.total)}</span></button>`).join('')).join('');
   box.querySelectorAll('.row').forEach((b) => { b.onclick = () => go('detail', b.dataset.id); });
 }
 
@@ -98,13 +151,50 @@ async function reload() {
     S.currencies = cfg.currencies;
     S.accents = cfg.accents;
     S.fonts = cfg.fonts;
+    S.logo = cfg.logo;
+    S.strings = cfg.strings;
+    S.lang = cfg.lang;
+    S.langs = cfg.langs;
+    S.styles = cfg.styles;
+    S.plainStyles = cfg.plainStyles;
+    S.textSizes = cfg.textSizes;
     S.version = cfg.version;
   }
   if (hist.ok) { S.history = hist.items; S.clients = hist.clients; }
 }
 
+// Back and forward through the pages and documents viewed, like a browser. A form opened from a document
+// (Edit, Duplicate, Issue credit note) is a detour: Back returns to the document it came from.
+const NAV = { stack: [], i: -1, stepping: false, inGo: false, detour: false };
+function paintNav() {
+  $('#nav-back').disabled = !(NAV.detour ? NAV.i >= 0 : NAV.i > 0);
+  $('#nav-fwd').disabled = NAV.detour || NAV.i >= NAV.stack.length - 1;
+  $('#nav-back').title = t('nav_back'); $('#nav-fwd').title = t('nav_fwd');
+}
+function step(dir) {
+  const target = NAV.detour && dir < 0 ? NAV.i : NAV.i + dir;
+  const to = NAV.stack[target];
+  if (!to) return;
+  NAV.i = target;
+  NAV.stepping = true;
+  try { go(to.view, to.id); } finally { NAV.stepping = false; }
+}
+$('#nav-back').onclick = () => step(-1);
+$('#nav-fwd').onclick = () => step(1);
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || !['[', ']'].includes(e.key)) return;
+  e.preventDefault();
+  step(e.key === '[' ? -1 : 1);
+});
+
 function go(view, id = null) {
   if (S.flush) { S.flush(); S.flush = null; }
+  if (!NAV.stepping) {
+    const here = NAV.stack[NAV.i];
+    if (!here || here.view !== view || here.id !== id) { NAV.stack = NAV.stack.slice(0, NAV.i + 1).concat({ view, id }).slice(-50); NAV.i = NAV.stack.length - 1; }
+  }
+  NAV.detour = false;
+  NAV.inGo = true;
   clearTimeout(PV.timer); PV.seq += 1; PV.zoom = 1;
   S.collect = null;
   S.view = view;
@@ -115,6 +205,8 @@ function go(view, id = null) {
   else if (view === 'reminder') viewReminder(id);
   else if (PAGES[view]) PAGES[view]();
   else viewDetail(find(id));
+  NAV.inGo = false;
+  paintNav();
 }
 
 // ---------- preview: the exact HTML the PDF is printed from ----------
@@ -142,7 +234,10 @@ function fitPreview() {
   const iframe = frame.querySelector('iframe');
   if (iframe) { iframe.style.transform = `scale(${s})`; iframe.style.height = `${pageH}px`; }
   const label = box.querySelector('.pvzoom');
-  if (label) label.textContent = PV.zoom === 1 ? (PV.fill ? 'Fill' : 'Fit') : `${Math.round(PV.zoom * 100)}%`;
+  if (label) {
+    label.textContent = PV.zoom === 1 ? (PV.fill ? t('pv_fill') : t('pv_fit')) : `${Math.round(PV.zoom * 100)}%`;
+    label.title = PV.zoom !== 1 ? t('pv_back') : PV.fill ? t('pv_filling') : t('pv_fitting');
+  }
 }
 window.addEventListener('resize', fitPreview);
 
@@ -175,7 +270,7 @@ function wheelOn(box, e, x, y, inFrame = false) {
 
 function stage(box) {
   if (!box.querySelector('.pvbox')) {
-    box.innerHTML = `<div class="pvtools"><button class="pvb pvx" data-z="close" title="Close" aria-label="Close">×</button><button class="pvb" data-z="out" title="Zoom out">−</button><button class="pvb pvzoom" data-z="fit" title="Fit to window">Fit</button><button class="pvb" data-z="in" title="Zoom in">+</button><button class="pvb" data-z="full" title="Full screen" aria-label="Full screen"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 1.5h3v3M10.5 1.5L7 5M4.5 10.5h-3v-3M1.5 10.5L5 7"/></svg></button></div>
+    box.innerHTML = `<div class="pvtools"><button class="pvb pvx" data-z="close" title="${esc(t('pv_close'))}" aria-label="${esc(t('pv_close'))}">×</button><button class="pvb" data-z="out" title="${esc(t('pv_out'))}">−</button><button class="pvb pvzoom" data-z="fit" title="${esc(t('pv_fit_title'))}">${t('pv_fit')}</button><button class="pvb" data-z="in" title="${esc(t('pv_in'))}">+</button><button class="pvb" data-z="full" title="${esc(t('pv_full'))}" aria-label="${esc(t('pv_full'))}"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 1.5h3v3M10.5 1.5L7 5M4.5 10.5h-3v-3M1.5 10.5L5 7"/></svg></button></div>
       <div class="pvbox"><div class="pvframe"></div></div>`;
     box.querySelector('[data-z=out]').onclick = () => stepZoom(-1);
     box.querySelector('[data-z=in]').onclick = () => stepZoom(1);
@@ -193,7 +288,7 @@ function showHTML(box, html) {
   const frame = stage(box);
   let iframe = frame.querySelector('iframe');
   if (!iframe) {
-    frame.innerHTML = '<iframe sandbox="allow-same-origin" title="Invoice preview"></iframe>';
+    frame.innerHTML = `<iframe sandbox="allow-same-origin" title="${esc(t('pv_frame'))}"></iframe>`;
     iframe = frame.querySelector('iframe');
     iframe.addEventListener('load', () => {
       const doc = iframe.contentDocument;
@@ -224,6 +319,39 @@ function requestPreview(build, delay) {
   }, delay);
 }
 
+// ---------- new invoice ----------
+// Lines reorder by dragging the grip, or with Option (Alt off the Mac) + up/down while the grip is focused.
+function wireGrip(row) {
+  const grip = row.querySelector('.grip');
+  grip.addEventListener('mousedown', () => {
+    row.draggable = true;
+    // A release anywhere, not only on the grip, stops the row being draggable (or its inputs can't select text).
+    document.addEventListener('mouseup', () => { if (!S.drag) row.draggable = false; }, { once: true });
+  });
+  row.addEventListener('dragstart', (e) => { S.drag = row; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'line'); row.classList.add('moving'); });
+  row.addEventListener('dragend', () => { row.draggable = false; row.classList.remove('moving'); S.drag = null; refresh(); });
+  grip.addEventListener('keydown', (e) => {
+    if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const other = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+    if (!other) return;
+    other.parentNode.insertBefore(row, e.key === 'ArrowUp' ? other : other.nextSibling);
+    grip.focus();
+    refresh();
+  });
+}
+function wireLineDrop(box) {
+  box.addEventListener('dragover', (e) => {
+    if (!S.drag) return;
+    e.preventDefault();
+    const over = e.target.closest('.line');
+    if (!over || over === S.drag) return;
+    const r = over.getBoundingClientRect();
+    box.insertBefore(S.drag, e.clientY < r.top + r.height / 2 ? over : over.nextSibling);
+  });
+  box.addEventListener('drop', (e) => { if (S.drag) e.preventDefault(); });
+}
+
 // ---------- new invoice, quote or credit note ----------
 const defaultRate = () => {
   const bill = document.getElementById('f-bill');
@@ -233,12 +361,15 @@ const defaultRate = () => {
 function lineRow(v = {}, after = null) {
   const row = document.createElement('div');
   row.className = 'line';
-  row.innerHTML = `<input data-k="description" placeholder="Description"><input type="date" data-k="date">
-    <input data-k="hours" inputmode="decimal" placeholder="Hrs"><input data-k="rate" inputmode="decimal" placeholder="Rate">
-    <button class="ico dup" title="Duplicate, next day">⧉</button><button class="ico del" title="Remove">×</button>`;
+  row.innerHTML = `<button class="ico grip" title="${esc(t('reorder', { key: OS === 'mac' ? 'Option' : 'Alt' }))}" aria-label="${esc(t('reorder_label'))}">⠿</button>
+    <input data-k="description" placeholder="${esc(t('description'))}"><input type="date" data-k="date">
+    <input data-k="hours" inputmode="decimal" placeholder="${esc(t('hrs'))}"><input data-k="rate" inputmode="decimal" placeholder="${esc(t('rate'))}">
+    <button class="ico dup" title="${esc(t('dup_line'))}">⧉</button><button class="ico del" title="${esc(t('remove_line'))}">×</button>`;
   const set = (k, val) => { row.querySelector(`[data-k=${k}]`).value = val; };
   set('date', v.date || today()); set('description', v.description || ''); set('hours', v.hours || ''); set('rate', v.rate ?? defaultRate());
-  const [dup, del] = row.querySelectorAll('button');
+  const dup = row.querySelector('.dup');
+  const del = row.querySelector('.del');
+  wireGrip(row);
   dup.onclick = () => {
     const get = (k) => row.querySelector(`[data-k=${k}]`).value;
     $('#lines').insertBefore(lineRow({ date: addDays(get('date'), 1), description: get('description'), hours: get('hours'), rate: get('rate') }), row.nextSibling);
@@ -252,7 +383,7 @@ function lineRow(v = {}, after = null) {
 function readForm() {
   return {
     number: $('#f-number').value.trim(), dateISO: $('#f-date').value, billTo: $('#f-bill').value.trim(),
-    address: $('#f-addr').value.trim(), project: $('#f-project').value.trim(),
+    address: $('#f-addr').value.trim(), project: $('#f-project').value.trim(), hide: [...FORM.hide].sort().join(','),
     kind: FORM.kind, creditFor: ($('#f-credit') || { value: '' }).value.trim(),
     lines: [...$('#lines').children].map((r) => {
       const g = (k) => r.querySelector(`[data-k=${k}]`).value.trim();
@@ -267,7 +398,7 @@ function saveDraft(f) {
   try {
     const empty = !f.billTo && !f.address && !f.project && f.lines.every((l) => !l.description && !l.hours);
     if (empty) localStorage.removeItem(DRAFT_KEY);
-    else localStorage.setItem(DRAFT_KEY, JSON.stringify({ kind: f.kind, creditFor: f.creditFor, number: f.number, date: f.dateISO, billTo: f.billTo, address: f.address, project: f.project, lines: f.lines.map((l) => ({ date: l.iso, description: l.description, hours: l.hours, rate: l.rate })) }));
+    else localStorage.setItem(DRAFT_KEY, JSON.stringify({ kind: f.kind, hide: f.hide, creditFor: f.creditFor, number: f.number, date: f.dateISO, billTo: f.billTo, address: f.address, project: f.project, lines: f.lines.map((l) => ({ date: l.iso, description: l.description, hours: l.hours, rate: l.rate })) }));
   } catch (e) { console.warn(`draft not saved: ${e.message}`); }
 }
 function loadDraft() {
@@ -283,7 +414,9 @@ function bodyFrom(f) {
   // A credit note is typed with positive numbers and stored as a negative amount.
   const rateOf = (r) => (credit && r !== '' && Number.isFinite(parseFloat(r)) ? String(-Math.abs(parseFloat(r))) : r);
   const body = {
-    kind: f.kind, number: f.number, date: f.dateISO ? longFromISO(f.dateISO) : '', bill_to: f.billTo, bill_to_address: f.address, project: f.project,
+    kind: f.kind, number: f.number, date: f.dateISO ? longFromISO(f.dateISO) : '', bill_to: f.billTo, hide: f.hide,
+    // An unticked field keeps its text in the form (so ticking it again brings it back) but is not sent.
+    bill_to_address: FORM.hide.has('address') ? '' : f.address, project: FORM.hide.has('project') ? '' : f.project,
     lines: f.lines.filter((l) => l.description || l.hours).map(({ date, description, hours, rate }) => ({ date, description, hours, rate: rateOf(rate) })),
   };
   if (credit && f.creditFor) body.credit_for = f.creditFor;
@@ -302,9 +435,9 @@ function refresh() {
   $('#tot').textContent = pm(Math.round(total * 100));
   const c = clientFor(f.billTo);
   const terms = (c && c.terms) || S.values.PAYMENT_TERMS_DAYS;
-  const when = f.kind === 'invoice' ? (terms && f.dateISO ? ` · due ${longFromISO(addDays(f.dateISO, Number(terms)))}` : '')
-    : f.kind === 'quote' && f.dateISO ? ` · valid until ${longFromISO(addDays(f.dateISO, 30))}` : '';
-  $('#sub').textContent = `${hours.toFixed(1)} hours${when}`;
+  const when = f.kind === 'invoice' ? (terms && f.dateISO ? ` · ${t('due_on', { date: shownLong(longFromISO(addDays(f.dateISO, Number(terms)))) })}` : '')
+    : f.kind === 'quote' && f.dateISO ? ` · ${t('valid_until_on', { date: shownLong(longFromISO(addDays(f.dateISO, 30))) })}` : '';
+  $('#sub').textContent = `${t('hours_n', { n: hours.toFixed(1) })}${when}`;
   $('#warn').hidden = !f.lines.some((l) => l.iso && f.dateISO && l.iso > f.dateISO);
   requestPreview(() => api.previewHtml({ data: bodyFrom(f) }), 80);
 }
@@ -328,30 +461,44 @@ async function suggestNumber() {
 
 function viewNew(prefill = null, editId = null) {
   S.editId = editId;
+  if (!NAV.inGo) { NAV.detour = true; paintNav(); }
   const draft = prefill ? null : loadDraft();
   FORM.kind = (prefill && prefill.kind) || (draft && draft.kind) || 'invoice';
   FORM.fromQuote = (prefill && prefill.fromQuote) || null;
-  const titleNow = () => { $('#title').textContent = `${editId ? 'Edit' : 'New'} ${KIND_WORD[FORM.kind].toLowerCase()}`; };
+  // Address and project can be left off this document only; the Settings switch is the starting point.
+  const own = (prefill && prefill.hide !== undefined && prefill.hide !== null) ? prefill.hide : draft && typeof draft.hide === 'string' ? draft.hide : null;
+  FORM.hide = new Set(String(own !== null ? own : (S.values.FORM_HIDE || '')).split(',').filter(Boolean));
+  const titleNow = () => { $('#title').textContent = t(`title_${editId ? 'edit' : 'new'}_${FORM.kind}`); };
   S.nextTouched = !!((prefill && prefill.number) || (draft && draft.number));
   $('#view').innerHTML = `<div class="cols"><div class="form">
-    <p class="cap">Client</p><div class="g">
-      <div class="fr"><label>Name</label><input id="f-name" placeholder="Jane Smith" autocomplete="off"><div class="suggest" id="f-sug" hidden></div></div>
-      <div class="fr"><label>Company</label><input id="f-co" placeholder="Acme Ltd" autocomplete="off"><input id="f-bill" type="hidden"></div>
-      <div class="fr"><label>Address</label><textarea id="f-addr" placeholder="Optional"></textarea></div>
-      <div class="fr"><label>Project</label><input id="f-project" placeholder="Website redesign"></div></div>
-    <p class="cap">Document</p><div class="g">
-      <div class="fr"><label>Type</label><select id="f-kind">${['invoice', 'quote', 'credit'].map((k) => `<option value="${k}">${KIND_WORD[k]}</option>`).join('')}</select></div>
-      <div class="fr" id="f-credit-row" hidden><label>Credit for invoice</label><input id="f-credit" list="invnums" placeholder="Optional" autocomplete="off"></div>
-      <div class="fr"><label>Number</label><input id="f-number"></div>
-      <div class="fr"><label>Date</label><input id="f-date" type="date"></div></div>
-    <p class="cap">Work</p><div class="g" id="lines"></div>
-    <button class="link" id="add">Add line</button>
-    <div class="warn" id="warn" hidden>Some work is dated after the invoice date.</div>
-    <div class="bar"><button class="btn primary" id="go">Save</button><span class="note" id="msg"></span>
+    <p class="cap">${t('client')}</p><div class="g">
+      <div class="fr"><label>${t('name')}</label><input id="f-name" placeholder="${esc(t('name_ph'))}" autocomplete="off"><div class="suggest" id="f-sug" hidden></div></div>
+      <div class="fr"><label>${t('company')}</label><input id="f-co" placeholder="${esc(t('company_ph'))}" autocomplete="off"><input id="f-bill" type="hidden"></div>
+      <div class="fr" data-show="address"><label class="ticklbl"><input type="checkbox" class="tick" title="${esc(t('tick_show'))}" aria-label="${esc(t('tick_show'))}">${t('address')}</label><textarea id="f-addr" placeholder="${esc(t('optional'))}"></textarea></div>
+      <div class="fr" data-show="project"><label class="ticklbl"><input type="checkbox" class="tick" title="${esc(t('tick_show'))}" aria-label="${esc(t('tick_show'))}">${t('project')}</label><input id="f-project" placeholder="${esc(t('project_ph'))}"></div></div>
+    <p class="cap">${t('g_document')}</p><div class="g">
+      <div class="fr"><label>${t('type')}</label><select id="f-kind">${['invoice', 'quote', 'credit'].map((k) => `<option value="${k}">${kindWord(k)}</option>`).join('')}</select></div>
+      <div class="fr" id="f-credit-row" hidden><label>${t('credit_for_invoice')}</label><input id="f-credit" list="invnums" placeholder="${esc(t('optional'))}" autocomplete="off"></div>
+      <div class="fr"><label>${t('number')}</label><input id="f-number"></div>
+      <div class="fr"><label>${t('date')}</label><input id="f-date" type="date"></div></div>
+    <p class="cap">${t('work')}</p><div class="g" id="lines"></div>
+    <button class="link" id="add">${t('add_line')}</button>
+    <div class="warn" id="warn" hidden>${t('warn_dates')}</div>
+    <div class="bar"><button class="btn primary" id="go">${t('save')}</button><span class="note" id="msg"></span>
       <div class="tot"><div class="note" id="sub"></div><b id="tot"></b></div></div>
   </div><div class="preview" id="preview"></div></div>
   <datalist id="invnums">${S.history.filter((e) => (e.kind || 'invoice') === 'invoice').map((e) => `<option value="${esc(e.number)}">`).join('')}</datalist>
   <datalist id="clients">${S.clients.map((c) => `<option value="${esc(c.billTo)}">`).join('')}</datalist>`;
+  const paintShow = () => document.querySelectorAll('[data-show]').forEach((row) => {
+    const on = !FORM.hide.has(row.dataset.show);
+    row.querySelector('.tick').checked = on;
+    row.classList.toggle('off', !on);
+    row.querySelector('textarea, input:not(.tick)').disabled = !on;
+  });
+  document.querySelectorAll('[data-show] .tick').forEach((box) => {
+    box.onchange = () => { const k = box.closest('[data-show]').dataset.show; if (box.checked) FORM.hide.delete(k); else FORM.hide.add(k); paintShow(); refresh(); };
+  });
+  paintShow();
   $('#f-date').value = today();
   const paintKind = () => {
     $('#f-kind').value = FORM.kind;
@@ -373,6 +520,7 @@ function viewNew(prefill = null, editId = null) {
   } else {
     $('#lines').appendChild(lineRow());
   }
+  wireLineDrop($('#lines'));
   paintKind();
   $('#add').onclick = () => { $('#lines').appendChild(lineRow()); refresh(); };
   const syncBill = () => { $('#f-bill').value = joinName($('#f-name').value, $('#f-co').value); };
@@ -405,7 +553,7 @@ async function generate() {
   const f = readForm();
   const body = { ...bodyFrom(f), editId: S.editId || undefined, fromQuote: FORM.fromQuote || undefined };
   const msg = $('#msg');
-  msg.className = 'note'; msg.textContent = 'Generating…';
+  msg.className = 'note'; msg.textContent = t('generating');
   $('#go').disabled = true;
   const res = await api.generate(body);
   $('#go').disabled = false;
@@ -434,89 +582,118 @@ function viewDetail(entry) {
   const client = clientFor(entry.billTo);
   const tag = STATUS_TAG[status];
   $('#title').textContent = entry.number;
-  const segs = kind === 'invoice' ? ['draft', 'sent', 'paid'] : kind === 'quote' ? ['draft', 'sent'] : [];
-  const segment = segs.map((x) => `<button data-s="${x}" class="${(entry.status || 'draft') === x ? 'on' : ''}">${x[0].toUpperCase() + x.slice(1)}</button>`).join('');
+  const hasPays = (entry.payments || []).length > 0;
+  const statusText = status === 'draft' ? t('tip_draft') : status === 'overdue' ? t('st_overdue_days', { days: t(entry.overdueDays === 1 ? 'days_one' : 'days_n', { n: entry.overdueDays }) })
+    : status === 'paid' && entry.overpaid > 0 ? t('st_overpaid', { amount: entry.overpaidText }) : tag ? t(tag[0]) : status === 'paid' ? t('st_paid') : t('st_sent');
+  let actions = '';
+  if (stored && !entry.voided && kind === 'quote' && !entry.convertedTo) actions = entry.status === 'sent' ? `<button class="btn wide" id="unsent">${t('unmark_sent')}</button>` : `<button class="btn primary wide" id="mark">${t('doc_mark_sent')}</button>`;
+  if (stored && !entry.voided && kind === 'invoice') {
+    if (status === 'draft') actions = `<button class="btn primary wide" id="mark">${t('doc_mark_sent')}</button>`;
+    else if (status === 'paid') actions = hasPays ? `<button class="btn wide" id="undo">${t('undo_payment')}</button>` : '';
+    else if (!['void', 'credit', 'credited', 'converted'].includes(status)) actions = `<button class="btn green${hasPays ? ' wide' : ''}" id="paidfull">${t('paid_in_full')}</button>${hasPays ? '' : `<button class="btn" id="unsent">${t('unmark_sent')}</button>`}`;
+  }
   const part = kind === 'invoice' && entry.paid > 0 && status !== 'paid';
   const late = status === 'overdue';
+  // An invoice links to its receipt; a receipt goes stale when the invoice's payments change after it was made.
+  const receiptOf = kind === 'invoice' && entry.receipt ? S.history.find((e) => e.kind === 'receipt' && e.number === entry.receipt) : null;
+  const invoiceOf = kind === 'receipt' ? S.history.find((e) => (e.kind || 'invoice') === 'invoice' && e.number === d.receipt_for) : null;
+  const canReceipt = kind === 'invoice' && stored && !entry.voided && entry.paid > 0;
+  // The receipt page can remake itself from its invoice, as long as the invoice still stands.
+  const canRemake = kind === 'receipt' && stored && !entry.voided && invoiceOf && !invoiceOf.voided && invoiceOf.paid > 0 && invoiceOf.receipt === entry.number;
+  const receiptBtn = canRemake ? 'update_receipt' : !canReceipt ? '' : !receiptOf ? 'make_receipt' : entry.receiptStale ? 'update_receipt' : 'open_receipt';
   const info = (k, v, cls = '') => `<div class="info"><span>${k}</span><span class="${cls}">${v}</span></div>`;
   const rows = [
-    info('Client', esc(entry.billTo)),
-    client && client.email ? info('Email', esc(client.email)) : '',
-    info('Project', esc(entry.project)),
-    info('Date', esc(entry.date)),
-    info(kind === 'credit' ? 'Credit' : 'Total', `<span class="stat">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
-    part ? info('Paid so far', esc(entry.paidText)) : '',
-    kind === 'invoice' && entry.credited > 0 ? info('Credited', esc(entry.creditedText)) : '',
-    kind === 'invoice' && status !== 'paid' && status !== 'draft' && !entry.voided ? info('Balance due', `<b>${esc(entry.balanceText)}</b>`) : '',
-    entry.sentAt ? info('Sent', esc(longFromISO(entry.sentAt))) : '',
-    kind === 'invoice' && entry.dueISO ? info('Due', `${esc(longFromISO(entry.dueISO))}${late ? ` · overdue ${entry.overdueDays} day${entry.overdueDays === 1 ? '' : 's'}` : ''}`, late ? 'od' : '') : '',
-    kind === 'quote' && entry.date ? info('Valid until', esc(longFromISO(addDays(isoFromLong(entry.date), 30)))) : '',
-    entry.paidAt && status === 'paid' ? info('Paid', esc(longFromISO(entry.paidAt))) : '',
-    kind === 'credit' && d.credit_for ? info('Credit for', esc(d.credit_for)) : '',
-    entry.convertedTo ? info('Converted to', esc(entry.convertedTo)) : '',
-    entry.voided ? info('Voided', esc(entry.voidedAt ? longFromISO(entry.voidedAt) : ''), 'od') : '',
+    kind === 'invoice' || kind === 'quote' ? info(t('status'), `<b>${esc(statusText)}</b>`) : '',
+    info(t('client'), esc(entry.billTo)),
+    client && client.email ? info(t('email'), esc(client.email)) : '',
+    entry.project ? info(t('project'), esc(entry.project)) : '',
+    info(t('date'), esc(shownLong(entry.date))),
+    info(kind === 'credit' ? t('credit') : kind === 'receipt' ? t('amount_paid') : t('total'), `<span class="stat" title="${esc(statusTip(entry))}">${status !== 'draft' && STATUS_TAG[status] ? `<i class="dot ${status}"></i>` : ''}${staleMark(entry)}${esc(kind === 'credit' ? pm(Math.abs(entry.totalPence)) : entry.total)}</span>`),
+    part ? info(t('paid_so_far'), esc(entry.paidText)) : '',
+    kind === 'invoice' && entry.credited > 0 ? info(t('credited'), esc(entry.creditedText)) : '',
+    kind === 'invoice' && status !== 'paid' && status !== 'draft' && !entry.voided ? info(t('balance_due'), `<b>${esc(entry.balanceText)}</b>`) : '',
+    entry.sentAt ? info(t('sent'), esc(shownLong(longFromISO(entry.sentAt)))) : '',
+    kind === 'invoice' && entry.dueISO ? info(t('due'), esc(shownLong(longFromISO(entry.dueISO))), late ? 'od' : '') : '',
+    kind === 'quote' && entry.date ? info(t('valid_until'), esc(shownLong(longFromISO(addDays(isoFromLong(entry.date), 30))))) : '',
+    entry.paidAt && status === 'paid' ? info(t('paid_on'), esc(shownLong(longFromISO(entry.paidAt)))) : '',
+    kind === 'credit' && d.credit_for ? info(t('credit_for'), esc(d.credit_for)) : '',
+    kind === 'receipt' && d.receipt_for ? info(t('receipt_for'), esc(d.receipt_for)) : '',
+    receiptOf ? info(t('k_receipt'), esc(receiptOf.number)) : '',
+    entry.convertedTo ? info(t('converted_to'), esc(entry.convertedTo)) : '',
+    entry.voided ? info(t('voided'), esc(entry.voidedAt ? shownLong(longFromISO(entry.voidedAt)) : ''), 'od') : '',
   ].join('');
   const canPay = kind === 'invoice' && stored && !entry.voided && entry.balance > 0;
-  const payRows = (entry.payments || []).map((p) => `<div class="info"><span>${p.date ? esc(dmyFromISO(p.date)) : ''}${p.method ? ` · ${esc(p.method)}` : ''}</span>`
-    + `<span>${esc(p.text)}${p.id !== 'legacy' && stored ? ` <button class="xbtn" data-pay="${esc(p.id)}" title="Remove payment">×</button>` : ''}</span></div>`).join('');
-  const payForm = canPay ? `<div class="fr"><label>Amount</label><input id="p-amt" inputmode="decimal" value="${(entry.balance / 100).toFixed(2)}"></div>
-      <div class="fr"><label>Date</label><input id="p-date" type="date" value="${today()}"></div>
-      <div class="fr"><label>Method</label><select id="p-method">${METHODS.map((m) => `<option>${m}</option>`).join('')}</select></div>
-      <button class="rowbtn" id="p-go">Record payment</button>` : '';
+  const payRows = (entry.payments || []).map((p) => `<div class="info"><span>${p.date ? esc(dmyFromISO(p.date)) : ''}${p.method ? ` · ${esc(((METHODS.find(([v]) => v === p.method) || [])[1] && t(METHODS.find(([v]) => v === p.method)[1])) || p.method)}` : ''}</span>`
+    + `<span>${esc(p.text)}${p.id !== 'legacy' && stored ? ` <button class="xbtn" data-pay="${esc(p.id)}" title="${esc(t('remove_payment_amt', { amount: p.text }))}">×</button>` : ''}</span></div>`).join('');
+  const payForm = canPay ? `<div class="fr"><label>${t('amount')}</label><input id="p-amt" inputmode="decimal" value="${(entry.balance / 100).toFixed(2)}"></div>
+      <div class="fr"><label>${t('date')}</label><input id="p-date" type="date" value="${today()}"></div>
+      <div class="fr"><label>${t('method')}</label><select id="p-method">${METHODS.map(([v, k]) => `<option value="${v}">${t(k)}</option>`).join('')}</select></div>
+      <button class="rowbtn" id="p-go">${t('record_payment')}</button>` : '';
   const showPay = kind === 'invoice' && stored && !entry.voided && (payRows || payForm);
   const hasFile = !!entry.pdf;
   $('#view').innerHTML = `<div class="cols"><div>
-    <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${KIND_WORD[kind].toUpperCase()}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ''}</h1>
+    <h1>${esc(entry.number)}${kind !== 'invoice' ? `<span class="tag">${esc(kindWord(kind).toUpperCase())}</span>` : ''}${tag && status !== 'draft' && !['sent', 'paid'].includes(status) && kind !== status ? `<span class="tag ${tag[1]}">${esc(t(tag[0]))}</span>` : ''}</h1>
     <div class="g">${rows}</div>
-    ${stored && segs.length && !entry.voided ? `<p class="cap">Status</p><div class="seg" id="seg">${segment}</div>` : ''}
-    ${showPay ? `<p class="cap">Payments</p><div class="g">${payRows}${payForm}</div>${canPay ? '<p class="note err perr" id="p-err" hidden></p>' : ''}` : ''}
-    <div class="bar acts"><button class="btn primary wide" id="copy">Copy email</button></div><div class="bar tight acts">${hasFile ? '<button class="btn" id="pdf">Open PDF</button><button class="btn" id="rev">Show in Finder</button>' : ''}<button class="btn" id="edit">Edit</button><button class="btn" id="dup">Duplicate as new</button></div>
-    ${stored && !entry.voided ? `<div class="bar tight acts">${kind === 'invoice' ? '<button class="btn" id="credit">Issue credit note</button><button class="btn" id="repeat">Repeat…</button>' : ''}${kind === 'quote' && !entry.convertedTo ? '<button class="btn" id="convert">Convert to invoice</button>' : ''}</div>` : ''}
+    ${actions ? `<div class="bar acts">${actions}</div>` : ''}
+    ${showPay ? `<p class="cap">${t('payments')}</p><div class="g">${payRows}${payForm}</div>${canPay ? '<p class="note err perr" id="p-err" hidden></p>' : ''}` : ''}
+    <div class="bar acts"><button class="btn primary wide" id="copy">${t('copy_email')}</button></div><div class="bar tight acts">${hasFile ? `<button class="btn" id="pdf">${t('open_pdf')}</button><button class="btn" id="rev">${t(OS === 'mac' ? 'show_finder' : 'show_folder')}</button>` : ''}${kind === 'receipt' ? '' : `<button class="btn" id="edit">${t('edit')}</button><button class="btn" id="dup">${t('dup_new')}</button>`}</div>
+    ${stored && !entry.voided ? `<div class="bar tight acts">${receiptBtn ? `<button class="btn" id="receipt">${t(receiptBtn)}</button>` : ''}${kind === 'invoice' ? `<button class="btn" id="credit">${t('issue_credit')}</button><button class="btn" id="repeat">${t('repeat')}</button>` : ''}${kind === 'quote' && !entry.convertedTo ? `<button class="btn" id="convert">${t('convert')}</button>` : ''}</div>` : ''}
     <div class="g block" id="rep" hidden>
-      <div class="fr"><label>Repeat</label><select id="r-every"><option value="monthly">Every month</option><option value="weekly">Every week</option></select></div>
-      <div class="fr"><label>Next draft on</label><input id="r-start" type="date"></div>
-      <div class="fr"><label></label><button class="btn primary" id="r-go">Start repeating</button></div></div>
+      <div class="fr"><label>${t('repeat_lbl')}</label><select id="r-every"><option value="monthly">${t('every_month')}</option><option value="weekly">${t('every_week')}</option></select></div>
+      <div class="fr"><label>${t('next_draft')}</label><input id="r-start" type="date"></div>
+      <div class="fr"><label></label><button class="btn primary" id="r-go">${t('start_repeating')}</button></div></div>
+    ${kind === 'receipt' && entry.receiptStale ? `<p class="note err center">${t('receipt_stale')}</p>` : ''}
     <div class="bar"><span class="note" id="msg"></span></div>
-    ${stored ? `<div class="bar acts"><button class="btn" id="void">${entry.voided ? 'Restore' : 'Void'}</button><button class="btn danger" id="del">Delete</button></div>` : ''}
+    ${stored ? `<div class="bar acts"><button class="btn" id="void">${entry.voided ? t('restore') : t('void')}</button><button class="btn danger" id="del">${t('delete')}</button></div>` : ''}
   </div><div class="preview" id="preview"></div></div>`;
-  if (entry.pdf) requestPreview(() => api.previewPdf(entry.pdf), 0);
+  if (entry.pdf && OS === 'mac') requestPreview(() => api.previewPdf(entry.pdf), 0);
   else requestPreview(() => api.previewHtml({ data: d, config: null }), 0);
   const msg = $('#msg');
   const fail = (text) => { msg.className = 'note err'; msg.textContent = text; };
   const refreshHere = async () => { await reload(); go('detail', entry.id); };
   if (hasFile) {
-    $('#pdf').onclick = async () => { const r = await api.openFile(entry.pdf); if (!r.ok) fail('The PDF has moved or been deleted.'); };
+    $('#pdf').onclick = async () => { const r = await api.openFile(entry.pdf); if (!r.ok) fail(t('pdf_moved')); };
     $('#rev').onclick = () => api.reveal(entry.pdf || entry.docx);
   }
   $('#copy').onclick = async () => {
     let email = S.emails[entry.id];
     if (!email) { const r = await api.entryEmail(entry.id); if (!r.ok) { fail(r.error); return; } email = r.email; }
-    const r = await api.copyEmail(email);
+    const r = await api.copyEmail({ ...email, pdf: entry.pdf || '' });
     msg.className = r.ok ? 'note ok' : 'note err';
-    msg.textContent = r.ok ? `Copied. Subject: ${email.subject}${client && client.email ? ` · To: ${client.email}` : ''}` : r.error;
+    msg.textContent = r.ok ? `${t(copiedKey(r), { subject: email.subject })}${client && client.email ? t('copied_to', { to: client.email }) : ''}` : r.error;
   };
-  $('#dup').onclick = () => viewNew({
-    kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '', creditFor: d.credit_for || '', lines: linesBack(d, kind === 'credit'),
+  if ($('#dup')) $('#dup').onclick = () => viewNew({
+    kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: '', creditFor: d.credit_for || '', lines: linesBack(d, kind === 'credit'),
   });
-  $('#edit').onclick = () => viewNew({
-    kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: d.number, dateISO: isoFromLong(d.date), creditFor: d.credit_for || '',
+  if ($('#edit')) $('#edit').onclick = () => viewNew({
+    kind, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: d.number, dateISO: isoFromLong(d.date), creditFor: d.credit_for || '',
     lines: linesBack(d, kind === 'credit'),
   }, stored ? entry.id : null);
-  const seg = $('#seg');
-  if (seg) seg.querySelectorAll('button').forEach((b) => { b.onclick = async () => { await api.updateEntry(entry.id, { status: b.dataset.s }); await refreshHere(); }; });
+  const setStatus = (id, status) => { const b = $(id); if (b) b.onclick = async () => { await api.updateEntry(entry.id, { status }); await refreshHere(); }; };
+  setStatus('#mark', 'sent');
+  setStatus('#unsent', 'draft');
+  setStatus('#paidfull', 'paid');
+  if ($('#undo')) {
+    $('#undo').onclick = async () => {
+      const last = (entry.payments || [])[entry.payments.length - 1];
+      if (last && last.id !== 'legacy') await api.removePayment(entry.id, last.id);
+      else await api.updateEntry(entry.id, { status: 'sent' });
+      await refreshHere();
+    };
+  }
   if ($('#p-go')) {
     const payError = (text) => { $('#p-err').textContent = text; $('#p-err').hidden = false; shake($('#p-go')); shake($('#p-err')); };
     $('#p-go').onclick = async () => {
       $('#p-err').hidden = true;
       const pence = Math.round(parseFloat($('#p-amt').value) * 100);
-      if (Number.isFinite(pence) && pence < 0) { payError('To take money off, use Issue credit note'); return; }
-      if (!Number.isFinite(pence) || pence <= 0) { payError('Enter an amount'); return; }
+      if (Number.isFinite(pence) && pence < 0) { payError(t('err_credit')); return; }
+      if (!Number.isFinite(pence) || pence <= 0) { payError(t('err_amount')); return; }
       const over = pence - entry.balance;
       let opts = {};
       if (over > 0) {
         const c = await confirmDialog({
-          title: 'That is more than is owed', text: `${gbp(over / 100)} more than the balance due of ${entry.balanceText}. Record it anyway?`,
-          confirm: 'Record anyway', checkbox: `Create a credit note for the extra ${gbp(over / 100)}`,
+          title: t('over_title'), text: t('over_text', { extra: gbp(over / 100), balance: entry.balanceText }),
+          confirm: t('record_anyway'), checkbox: t('over_check', { extra: gbp(over / 100) }),
         });
         if (!c.ok) return;
         opts = { allowOver: true, creditNote: c.checked };
@@ -527,11 +704,20 @@ function viewDetail(entry) {
     };
   }
   document.querySelectorAll('[data-pay]').forEach((b) => { b.onclick = async () => { await api.removePayment(entry.id, b.dataset.pay); await refreshHere(); }; });
+  if ($('#receipt')) {
+    $('#receipt').onclick = async () => {
+      if (receiptBtn === 'open_receipt') { go('detail', receiptOf.id); return; }
+      const r = await api.makeReceipt(kind === 'receipt' ? invoiceOf.id : entry.id);
+      if (!r.ok) { fail(r.error); return; }
+      S.emails[r.entry.id] = r.email;
+      await reload(); renderSide(); go('detail', r.entry.id);
+    };
+  }
   if ($('#credit')) $('#credit').onclick = () => viewNew({
-    kind: 'credit', billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '', creditFor: entry.number, lines: linesBack(d, true),
+    kind: 'credit', billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: '', creditFor: entry.number, lines: linesBack(d, true),
   });
   if ($('#convert')) $('#convert').onclick = () => viewNew({
-    kind: 'invoice', fromQuote: entry.id, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, number: '', lines: linesBack(d),
+    kind: 'invoice', fromQuote: entry.id, billTo: d.bill_to, address: d.bill_to_address || '', project: d.project, hide: d.hide, number: '', lines: linesBack(d),
   });
   if ($('#repeat')) {
     $('#repeat').onclick = () => {
@@ -547,7 +733,7 @@ function viewDetail(entry) {
       if (!r.ok) { fail(r.error); return; }
       await reload(); renderSide();
       $('#rep').hidden = true;
-      msg.className = 'note ok'; msg.textContent = `Repeats ${every === 'weekly' ? 'every week' : 'every month'}. Drafts appear under Repeating.`;
+      msg.className = 'note ok'; msg.textContent = t(every === 'weekly' ? 'repeats_weekly' : 'repeats_monthly');
     };
   }
   const v = $('#void');
@@ -555,7 +741,7 @@ function viewDetail(entry) {
     v.onclick = async () => {
       if (entry.voided) { await api.voidEntry(entry.id, false); await refreshHere(); return; }
       const c = await confirmDialog({
-        title: `Void ${entry.number}?`, text: 'It stays in your records but is left out of every total.', confirm: 'Void', danger: true,
+        title: t('void_title', { number: entry.number }), text: t('void_text'), confirm: t('void'), cancel: t('void_cancel'), danger: true,
       });
       if (!c.ok) return;
       await api.voidEntry(entry.id, true); await refreshHere();
@@ -564,21 +750,23 @@ function viewDetail(entry) {
   const del = $('#del');
   if (del) {
     del.onclick = async () => {
-      const c = await confirmDialog({ title: `Delete ${entry.number}?`, text: 'The invoice and its PDF are deleted for good.', confirm: 'Delete', danger: true });
+      const c = await confirmDialog({ title: t('delete_title', { number: entry.number }), text: t('delete_text'), confirm: t('delete'), danger: true });
       if (c.ok) { await api.removeEntry(entry.id); await reload(); go('new'); }
     };
   }
 }
 
 // ---------- overview, overdue, expenses, clients, repeating ----------
-const monthLabel = (key) => { const [y, m] = key.split('-'); return `${MONTHS[Number(m) - 1].slice(0, 3)} ${y}`; };
+const monthLabel = (key) => { const [y, m] = key.split('-'); return `${t(`month_${Number(m)}`)} ${y}`; };
+// Expense categories are stored in English; only the label is translated.
+const catLabel = (cats, c) => { const i = cats.indexOf(c); return i < 0 ? c : t(`cat_${i}`); };
 const infoRow = (k, v, cls = '') => `<div class="info"><span>${k}</span><span class="${cls}">${v}</span></div>`;
 const confirmButton = (button, opts, action) => {
   button.onclick = async () => { const c = await confirmDialog({ danger: true, ...opts }); if (c.ok) await action(c); };
 };
 
 async function viewOverview() {
-  $('#title').textContent = 'Overview';
+  $('#title').textContent = t('nav_overview');
   $('#view').innerHTML = '<div class="one" id="ov"></div>';
   const r = await api.summary(S.period || 'current');
   const box = $('#ov');
@@ -586,46 +774,45 @@ async function viewOverview() {
   if (!r.ok) { box.innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
   const m = r.summary;
   S.period = m.period;
-  box.innerHTML = `<div class="bar"><select id="ov-period" class="btn">${['all', ...m.years].map((y) => `<option value="${esc(y)}">${y === 'all' ? 'All time' : `Tax year ${esc(y)}`}</option>`).join('')}</select>
-      <span class="grow"></span><button class="btn" id="ov-inc">Export income CSV</button><button class="btn" id="ov-exp">Export expenses CSV</button></div>
-    <p class="cap">${m.period === 'all' ? 'All time' : `Tax year ${esc(m.period)} (6 April to 5 April)`}</p>
-    <div class="g">${infoRow('Invoiced', pm(m.invoiced))}${infoRow('Received', pm(m.received))}${infoRow('Expenses', pm(m.expenses))}${infoRow('Profit (received minus expenses)', `<b>${pm(m.profit)}</b>`)}</div>
-    <p class="cap">Owed right now</p>
-    <div class="g">${infoRow('Outstanding', pm(m.outstanding))}${infoRow('Overdue', pm(m.overdue), m.overdue ? 'od' : '')}</div>
-    <p class="cap">By month</p>
-    ${m.months.length ? `<table class="tbl"><thead><tr><th>Month</th><th>Invoiced</th><th>Received</th><th>Expenses</th></tr></thead><tbody>${m.months.map((x) =>
-      `<tr><td>${monthLabel(x.key)}</td><td>${pm(x.invoiced)}</td><td>${pm(x.received)}</td><td>${pm(x.expenses)}</td></tr>`).join('')}</tbody></table>` : '<div class="g"><div class="info"><span>Nothing in this period</span><span></span></div></div>'}
-    <p class="cap">By client</p>
-    ${m.clients.length ? `<table class="tbl"><thead><tr><th>Client</th><th>Invoiced</th><th>Received</th><th>Owed</th></tr></thead><tbody>${m.clients.map((x) =>
-      `<tr><td>${esc(x.client)}</td><td>${pm(x.invoiced)}</td><td>${pm(x.received)}</td><td>${pm(x.outstanding)}</td></tr>`).join('')}</tbody></table>` : '<div class="g"><div class="info"><span>No clients yet</span><span></span></div></div>'}
+  box.innerHTML = `<div class="bar"><select id="ov-period" class="btn">${['all', ...m.years].map((y) => `<option value="${esc(y)}">${y === 'all' ? t('all_time') : esc(t('tax_year', { y }))}</option>`).join('')}</select>
+      <span class="grow"></span><button class="btn" id="ov-inc">${t('export_income')}</button><button class="btn" id="ov-exp">${t('export_expenses')}</button></div>
+    <p class="cap">${m.period === 'all' ? t('all_time') : esc(t('tax_year_span', { y: m.period }))}</p>
+    <div class="g">${infoRow(t('invoiced'), pm(m.invoiced))}${infoRow(t('received'), pm(m.received))}${infoRow(t('expenses'), pm(m.expenses))}${infoRow(t('profit'), `<b>${pm(m.profit)}</b>`)}</div>
+    <p class="cap">${t('owed_cap')}</p>
+    <div class="g">${infoRow(t('outstanding'), pm(m.outstanding))}${infoRow(t('overdue'), pm(m.overdue), m.overdue ? 'od' : '')}</div>
+    <p class="cap">${t('by_month')}</p>
+    ${m.months.length ? `<table class="tbl"><thead><tr><th>${t('month')}</th><th>${t('invoiced')}</th><th>${t('received')}</th><th>${t('expenses')}</th></tr></thead><tbody>${m.months.map((x) =>
+      `<tr><td>${monthLabel(x.key)}</td><td>${pm(x.invoiced)}</td><td>${pm(x.received)}</td><td>${pm(x.expenses)}</td></tr>`).join('')}</tbody></table>` : `<div class="g"><div class="info"><span>${t('nothing_period')}</span><span></span></div></div>`}
+    <p class="cap">${t('by_client')}</p>
+    ${m.clients.length ? `<table class="tbl"><thead><tr><th>${t('client')}</th><th>${t('invoiced')}</th><th>${t('received')}</th><th>${t('owed')}</th></tr></thead><tbody>${m.clients.map((x) =>
+      `<tr><td>${esc(x.client)}</td><td>${pm(x.invoiced)}</td><td>${pm(x.received)}</td><td>${pm(x.outstanding)}</td></tr>`).join('')}</tbody></table>` : `<div class="g"><div class="info"><span>${t('no_clients')}</span><span></span></div></div>`}
     <div class="bar"><span class="note" id="msg"></span></div>`;
   $('#ov-period').value = m.period;
   $('#ov-period').onchange = () => { S.period = $('#ov-period').value; viewOverview(); };
   const exportIt = (what) => async () => {
     const x = await api.exportCSV(what, S.period);
     $('#msg').className = x.ok ? 'note ok' : 'note err';
-    $('#msg').textContent = x.ok ? `Saved ${x.file.split('/').pop()} (${x.rows} rows) in the _exports folder` : x.error;
+    $('#msg').textContent = x.ok ? t('exported', { file: x.file.split(/[\\/]/).pop(), rows: x.rows }) : x.error;
   };
   $('#ov-inc').onclick = exportIt('income');
   $('#ov-exp').onclick = exportIt('expenses');
 }
 
 function viewOverdue() {
-  $('#title').textContent = 'Overdue';
+  $('#title').textContent = t('nav_overdue');
   const late = S.history.filter((e) => e.effective === 'overdue').sort((a, b) => b.overdueDays - a.overdueDays);
   const total = late.reduce((a, e) => a + e.balance, 0);
-  if (!late.length) { $('#view').innerHTML = '<div class="empty">Nothing is overdue.</div>'; return; }
-  const ORD = ['friendly', 'second', 'final'];
+  if (!late.length) { $('#view').innerHTML = `<div class="empty">${t('nothing_overdue')}</div>`; return; }
   $('#view').innerHTML = `<div class="one">
     ${late.map((e) => {
     const c = clientFor(e.billTo);
     const last = (e.reminders || []).slice(-1)[0];
-    const next = e.remindersSent >= 3 ? 'All three sent' : e.reminderDue ? 'Due now' : `On ${longFromISO(e.remindOn)}`;
+    const next = e.remindersSent >= 3 ? t('all_sent') : e.reminderDue ? t('due_now') : t('on_date', { date: shownLong(longFromISO(e.remindOn)) });
     return `<div class="block" data-id="${esc(e.id)}"><p class="cap">${esc(company(e.billTo))} · ${esc(e.number)}</p><div class="g">
-      ${infoRow('Balance due', `<b>${esc(e.balanceText)}</b>`)}${infoRow('Due', `${esc(longFromISO(e.dueISO))} · ${e.overdueDays} day${e.overdueDays === 1 ? '' : 's'} overdue`, 'od')}
-      ${infoRow('Reminders sent', `${e.remindersSent}${last ? ` · last ${esc(longFromISO(last.date))}` : ''}`)}${infoRow('Next reminder', esc(next), e.reminderDue ? 'od' : '')}
-      ${c && c.email ? infoRow('Email', esc(c.email)) : ''}</div>
-      <div class="bar tight"><button class="btn primary" data-a="copy">Copy ${ORD[Math.min(2, e.remindersSent)]} reminder</button><button class="btn" data-a="log">Mark reminder sent</button><button class="btn" data-a="open">Open invoice</button><span class="note" data-m></span></div></div>`;
+      ${infoRow(t('balance_due'), `<b>${esc(e.balanceText)}</b>`)}${infoRow(t('due'), `${esc(shownLong(longFromISO(e.dueISO)))} · ${t(e.overdueDays === 1 ? 'overdue_one' : 'overdue_other', { n: e.overdueDays })}`, 'od')}
+      ${infoRow(t('reminders_sent'), `${e.remindersSent}${last ? ` · ${esc(t('last_on', { date: shownLong(longFromISO(last.date)) }))}` : ''}`)}${infoRow(t('next_reminder'), esc(next), e.reminderDue ? 'od' : '')}
+      ${c && c.email ? infoRow(t('email'), esc(c.email)) : ''}</div>
+      <div class="bar tight"><button class="btn primary" data-a="copy">${t(`copy_rem_${Math.min(2, e.remindersSent) + 1}`)}</button><button class="btn" data-a="log">${t('mark_sent')}</button><button class="btn" data-a="open">${t('open_invoice')}</button><span class="note" data-m></span></div></div>`;
   }).join('')}</div>`;
   document.querySelectorAll('.block[data-id]').forEach((blk) => {
     const id = blk.dataset.id;
@@ -633,8 +820,9 @@ function viewOverdue() {
     blk.querySelector('[data-a=copy]').onclick = async () => {
       const r = await api.reminderEmail(id);
       if (!r.ok) { say(false, r.error); return; }
-      const c = await api.copyEmail(r.email);
-      say(c.ok, c.ok ? `Copied. Subject: ${r.email.subject}` : c.error);
+      const inv = S.history.find((x) => x.id === id);
+      const c = await api.copyEmail({ ...r.email, pdf: (inv && inv.pdf) || '' });
+      say(c.ok, c.ok ? t(copiedKey(c), { subject: r.email.subject }) : c.error);
     };
     blk.querySelector('[data-a=log]').onclick = async () => { await api.logReminder(id); await reload(); renderSide(); viewOverdue(); };
     blk.querySelector('[data-a=open]').onclick = () => go('detail', id);
@@ -642,24 +830,24 @@ function viewOverdue() {
 }
 
 async function viewExpenses() {
-  $('#title').textContent = 'Expenses';
+  $('#title').textContent = t('nav_expenses');
   const r = await api.expenses();
   if (S.view !== 'expenses') return;
   if (!r.ok) { $('#view').innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
   const total = r.items.reduce((a, x) => a + x.amount, 0);
-  $('#view').innerHTML = `<div class="one"><p class="cap">Add an expense</p><div class="g">
-    <div class="fr"><label>Date</label><input id="x-date" type="date" value="${today()}"></div>
-    <div class="fr"><label>Category</label><select id="x-cat">${r.categories.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
-    <div class="fr"><label>Description</label><input id="x-desc" placeholder="What it was for" autocomplete="off"></div>
-    <div class="fr"><label>Amount paid</label><input id="x-amt" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
-    <div class="fr"><label>VAT included</label><input id="x-vat" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
-    <div class="fr"><label>Receipt</label><span class="end"><span class="note" id="x-name"></span> <button class="linkbtn" id="x-pick">Choose file…</button></span></div></div>
-    <div class="bar"><button class="btn primary" id="x-add">Add expense</button><span class="note" id="msg"></span></div>
-    <p class="cap">${r.items.length} expense${r.items.length === 1 ? '' : 's'}</p>
-    ${r.items.length ? `<table class="tbl"><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>VAT</th><th></th></tr></thead><tbody>${r.items.map((x) =>
-    `<tr><td>${esc(dmyFromISO(x.date))}</td><td>${esc(x.category)}</td><td>${esc(x.description)}</td><td>${pm(x.amount)}</td><td>${pm(x.vat)}</td>
-      <td>${x.hasReceipt ? `<button class="linkbtn" data-r="${esc(x.id)}">Receipt</button> ` : ''}<button class="xbtn" data-x="${esc(x.id)}" title="Remove">×</button></td></tr>`).join('')}</tbody>
-      <tfoot><tr><td colspan="3">Total</td><td>${pm(total)}</td><td></td><td></td></tr></tfoot></table>` : '<div class="g"><div class="info"><span>No expenses yet</span><span></span></div></div>'}</div>`;
+  $('#view').innerHTML = `<div class="one"><p class="cap">${t('add_expense_cap')}</p><div class="g">
+    <div class="fr"><label>${t('date')}</label><input id="x-date" type="date" value="${today()}"></div>
+    <div class="fr"><label>${t('category')}</label><select id="x-cat">${r.categories.map((c) => `<option value="${esc(c)}">${esc(catLabel(r.categories, c))}</option>`).join('')}</select></div>
+    <div class="fr"><label>${t('description')}</label><input id="x-desc" placeholder="${esc(t('what_for'))}" autocomplete="off"></div>
+    <div class="fr"><label>${t('amount_paid')}</label><input id="x-amt" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
+    <div class="fr"><label>${t('vat_included')}</label><input id="x-vat" inputmode="decimal" placeholder="0.00" autocomplete="off"></div>
+    <div class="fr"><label>${t('receipt')}</label><span class="end"><span class="note" id="x-name"></span> <button class="linkbtn" id="x-pick">${t('choose_file')}</button></span></div></div>
+    <div class="bar"><button class="btn primary" id="x-add">${t('add_expense')}</button><span class="note" id="msg"></span></div>
+    <p class="cap">${r.items.length === 1 ? t('expenses_one') : t('expenses_n', { n: r.items.length })}</p>
+    ${r.items.length ? `<table class="tbl"><thead><tr><th>${t('date')}</th><th>${t('category')}</th><th>${t('description')}</th><th>${t('amount')}</th><th>${t('vat')}</th><th></th></tr></thead><tbody>${r.items.map((x) =>
+    `<tr><td>${esc(dmyFromISO(x.date))}</td><td>${esc(catLabel(r.categories, x.category))}</td><td>${esc(x.description)}</td><td>${pm(x.amount)}</td><td>${pm(x.vat)}</td>
+      <td>${x.hasReceipt ? `<button class="linkbtn" data-r="${esc(x.id)}">${t('receipt')}</button> ` : ''}<button class="xbtn" data-x="${esc(x.id)}" title="${esc(t('remove_expense'))}">×</button></td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="3">${t('total')}</td><td>${pm(total)}</td><td></td><td></td></tr></tfoot></table>` : `<div class="g"><div class="info"><span>${t('no_expenses')}</span><span></span></div></div>`}</div>`;
   let withReceipt = false;
   const msg = $('#msg');
   $('#x-pick').onclick = async () => {
@@ -673,25 +861,25 @@ async function viewExpenses() {
     viewExpenses();
   };
   document.querySelectorAll('[data-r]').forEach((b) => { b.onclick = async () => { const x = await api.openReceipt(b.dataset.r); if (!x.ok) { msg.className = 'note err'; msg.textContent = x.error; } }; });
-  document.querySelectorAll('[data-x]').forEach((b) => { confirmButton(b, { title: 'Delete this expense?', text: 'Its saved receipt is deleted too.', confirm: 'Delete' }, async () => { await api.removeExpense(b.dataset.x); viewExpenses(); }); });
+  document.querySelectorAll('[data-x]').forEach((b) => { confirmButton(b, { title: t('del_expense_title'), text: t('del_expense_text'), confirm: t('delete') }, async () => { await api.removeExpense(b.dataset.x); viewExpenses(); }); });
 }
 
 const splitName = (b) => { const i = String(b).lastIndexOf(','); return i < 0 ? [String(b).trim(), ''] : [b.slice(0, i).trim(), b.slice(i + 1).trim()]; };
 const joinName = (n, c) => [n.trim(), c.trim()].filter(Boolean).join(', ');
 function viewClients() {
-  $('#title').textContent = 'Clients';
+  $('#title').textContent = t('nav_clients');
   const owed = (c) => S.history.filter((e) => e.kind === 'invoice' && e.billTo.toLowerCase() === c.billTo.toLowerCase() && !e.voided && e.status !== 'draft').reduce((a, e) => a + e.balance, 0);
   const field = (k, label, ph, c, area) => `<div class="fr"><label>${label}</label>${area ? `<textarea data-k="${k}" placeholder="${ph}"></textarea>` : `<input data-k="${k}" placeholder="${ph}" autocomplete="off"${k === 'rate' || k === 'terms' ? ' inputmode="decimal"' : ''}>`}</div>`;
-  $('#view').innerHTML = `<div class="one"><p class="cap">Add a client</p><div class="g">
-    <div class="fr"><label>Name</label><input id="c-first" placeholder="Jane Smith" autocomplete="off"></div>
-    <div class="fr"><label>Company</label><input id="c-co" placeholder="Acme Ltd" autocomplete="off"></div>
-    <div class="fr"><label>Address</label><textarea id="c-addr" placeholder="Optional"></textarea></div></div>
-    <div class="bar"><button class="btn primary" id="c-add">Add client</button><span class="note" id="msg"></span></div>
-    ${S.clients.length ? S.clients.map((c, i) => `<div class="block" data-i="${i}"><button class="chead" data-head><span>${esc(c.billTo)}</span><span class="dim">${esc(pm(owed(c)))} owed · Edit</span></button><div class="g" hidden>
-      ${field('first', 'Name', 'Jane Smith', c)}${field('co', 'Company', 'Acme Ltd', c)}${field('email', 'Contact email', 'name@example.com', c)}${field('rate', 'Default rate', esc(S.values.DEFAULT_RATE || '20'), c)}${field('terms', 'Payment terms (days)', esc(S.values.PAYMENT_TERMS_DAYS || '14'), c)}
-      ${field('prefix', 'Number prefix', 'Automatic', c)}${field('address', 'Address', 'Optional', c, true)}${field('notes', 'Notes', 'Anything to remember', c, true)}
-      ${infoRow('Owed now', pm(owed(c)))}</div>
-      <div class="bar tight" hidden><button class="btn danger" data-del>Remove client</button></div></div>`).join('') : '<div class="empty">No clients yet. They are added when you save an invoice.</div>'}</div>`;
+  $('#view').innerHTML = `<div class="one"><p class="cap">${t('add_client_cap')}</p><div class="g">
+    <div class="fr"><label>${t('name')}</label><input id="c-first" placeholder="${esc(t('name_ph'))}" autocomplete="off"></div>
+    <div class="fr"><label>${t('company')}</label><input id="c-co" placeholder="${esc(t('company_ph'))}" autocomplete="off"></div>
+    <div class="fr"><label>${t('address')}</label><textarea id="c-addr" placeholder="${esc(t('optional'))}"></textarea></div></div>
+    <div class="bar"><button class="btn primary" id="c-add">${t('add_client')}</button><span class="note" id="msg"></span></div>
+    ${S.clients.length ? S.clients.map((c, i) => `<div class="block" data-i="${i}"><button class="chead" data-head><span>${esc(c.billTo)}</span><span class="dim">${esc(t('owed_edit', { amount: pm(owed(c)) }))}</span></button><div class="g" hidden>
+      ${field('first', t('name'), esc(t('name_ph')), c)}${field('co', t('company'), esc(t('company_ph')), c)}${field('email', t('contact_email'), 'name@example.com', c)}${field('rate', t('default_rate'), esc(S.values.DEFAULT_RATE || '20'), c)}${field('terms', t('terms_days'), esc(S.values.PAYMENT_TERMS_DAYS || '14'), c)}
+      ${field('prefix', t('number_prefix'), esc(t('automatic')), c)}${field('address', t('address'), esc(t('optional')), c, true)}${field('notes', t('notes'), esc(t('notes_ph')), c, true)}
+      ${infoRow(t('owed_now'), pm(owed(c)))}</div>
+      <div class="bar tight" hidden><button class="btn danger" data-del>${t('remove_client')}</button></div></div>`).join('') : `<div class="empty">${t('no_clients_long')}</div>`}</div>`;
   const msg = $('#msg');
   $('#c-add').onclick = async () => {
     const r = await api.addClient(joinName($('#c-first').value, $('#c-co').value), $('#c-addr').value);
@@ -711,38 +899,38 @@ function viewClients() {
       delete patch.first; delete patch.co;
       const r = await api.saveClient(c.billTo, patch);
       msg.className = r.ok ? 'note ok' : 'note err';
-      msg.textContent = r.ok ? `Saved ${company(c.billTo)}` : r.error;
+      msg.textContent = r.ok ? t('saved_name', { name: company(c.billTo) }) : r.error;
       if (r.ok) Object.assign(c, patch);
     };
     blk.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 500); });
-    confirmButton(blk.querySelector('[data-del]'), { title: `Remove ${company(c.billTo)}?`, text: 'Its invoices are left alone.', confirm: 'Remove' }, async () => { await api.removeClient(c.billTo); await reload(); viewClients(); });
+    confirmButton(blk.querySelector('[data-del]'), { title: t('remove_title', { name: company(c.billTo) }), text: t('remove_client_text'), confirm: t('remove') }, async () => { await api.removeClient(c.billTo); await reload(); viewClients(); });
   });
 }
 
 async function viewRecurring() {
-  $('#title').textContent = 'Repeating';
+  $('#title').textContent = t('nav_recurring');
   const r = await api.recurringList();
   if (S.view !== 'recurring') return;
   if (!r.ok) { $('#view').innerHTML = `<div class="empty">${esc(r.error)}</div>`; return; }
   const drafts = S.history.filter((e) => e.recurringId && !e.pdf && !e.voided);
   const templates = S.history.filter((e) => (e.kind || 'invoice') === 'invoice' && !e.voided && e.data);
-  const every = (x) => (x === 'weekly' ? 'Every week' : 'Every month');
-  $('#view').innerHTML = `<div class="one"><div class="bar"><button class="btn primary" id="new-rep">New repeating invoice</button></div>
+  const every = (x) => (x === 'weekly' ? t('every_week') : t('every_month'));
+  $('#view').innerHTML = `<div class="one"><div class="bar"><button class="btn primary" id="new-rep">${t('new_repeating')}</button></div>
     <div class="g block" id="rep-new" hidden>
-      <div class="fr"><label>Use as template</label><select id="rn-tpl">${templates.map((e) => `<option value="${esc(e.id)}">${esc(e.number)} · ${esc(company(e.billTo))} · ${esc(e.total)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Repeat</label><select id="rn-every"><option value="monthly">Every month</option><option value="weekly">Every week</option></select></div>
-      <div class="fr"><label>Next draft on</label><input id="rn-start" type="date"></div>
-      <div class="fr"><label></label><button class="btn primary" id="rn-go">Start repeating</button></div>
+      <div class="fr"><label>${t('use_template')}</label><select id="rn-tpl">${templates.map((e) => `<option value="${esc(e.id)}">${esc(e.number)} · ${esc(company(e.billTo))} · ${esc(e.total)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('repeat_lbl')}</label><select id="rn-every"><option value="monthly">${t('every_month')}</option><option value="weekly">${t('every_week')}</option></select></div>
+      <div class="fr"><label>${t('next_draft')}</label><input id="rn-start" type="date"></div>
+      <div class="fr"><label></label><button class="btn primary" id="rn-go">${t('start_repeating')}</button></div>
       <div class="fr" id="rn-errrow" hidden><label></label><span class="note err end" id="rn-err"></span></div></div>
-    <p class="cap">Schedules</p>
-    ${r.items.length ? `<table class="tbl left" id="rep-table"><thead><tr><th>Client</th><th>Project</th><th>Repeats</th><th>Next draft</th><th class="n">Amount</th></tr></thead><tbody>${r.items.map((x) => `
-      <tr class="pick" data-id="${esc(x.id)}"><td>${esc(company(x.billTo))}${x.active ? '' : '<span class="tag">Paused</span>'}</td><td>${esc(x.project)}</td><td>${every(x.every)}</td><td>${esc(longFromISO(x.next))}</td><td class="n">${esc(x.totalText)}</td></tr>
-      <tr class="detail" data-for="${esc(x.id)}" hidden><td colspan="5"><div class="lines">${x.lines.map((l) => `<div>${esc(l.description || '')}${l.hours ? ` · ${esc(l.hours)} h` : ''}${l.rate ? ` at ${esc(l.rate)}` : ''}</div>`).join('')}</div>
-        <div class="bar tight"><button class="btn" data-a="toggle">${x.active ? 'Pause' : 'Resume'}</button><button class="btn danger" data-a="del">Stop repeating</button></div></td></tr>`).join('')}</tbody></table>`
-    : '<div class="g"><div class="info"><span>Nothing repeats yet</span><span></span></div></div>'}
-    <p class="cap">Drafts to review${drafts.length ? ` (${drafts.length})` : ''}</p>
+    <p class="cap">${t('schedules')}</p>
+    ${r.items.length ? `<table class="tbl left" id="rep-table"><thead><tr><th>${t('client')}</th>${hides('project') ? '' : `<th>${t('project')}</th>`}<th>${t('repeats')}</th><th>${t('next_draft')}</th><th class="n">${t('amount')}</th></tr></thead><tbody>${r.items.map((x) => `
+      <tr class="pick" data-id="${esc(x.id)}"><td>${esc(company(x.billTo))}${x.active ? '' : `<span class="tag">${t('paused')}</span>`}</td>${hides('project') ? '' : `<td>${esc(x.project)}</td>`}<td>${every(x.every)}</td><td>${esc(shownLong(longFromISO(x.next)))}</td><td class="n">${esc(x.totalText)}</td></tr>
+      <tr class="detail" data-for="${esc(x.id)}" hidden><td colspan="${hides('project') ? 4 : 5}"><div class="lines">${x.lines.map((l) => `<div>${esc(l.description || '')}${l.hours ? ` · ${esc(t('hours_short', { n: l.hours }))}` : ''}${l.rate ? ` ${esc(t('at_rate', { rate: l.rate }))}` : ''}</div>`).join('')}</div>
+        <div class="bar tight"><button class="btn" data-a="toggle">${x.active ? t('pause') : t('resume')}</button><button class="btn danger" data-a="del">${t('stop_repeating')}</button></div></td></tr>`).join('')}</tbody></table>`
+    : `<div class="g"><div class="info"><span>${t('nothing_repeats')}</span><span></span></div></div>`}
+    <p class="cap">${t('drafts_review')}${drafts.length ? ` (${drafts.length})` : ''}</p>
     ${drafts.length ? `<table class="tbl left"><tbody>${drafts.map((e) => `<tr class="pick" data-d="${esc(e.id)}"><td>${esc(e.number)}</td><td>${esc(company(e.billTo))}</td><td class="n">${esc(e.total)}</td></tr>`).join('')}</tbody></table>`
-    : '<div class="g"><div class="info"><span>No drafts waiting</span><span></span></div></div>'}</div>`;
+    : `<div class="g"><div class="info"><span>${t('no_drafts')}</span><span></span></div></div>`}</div>`;
   document.querySelectorAll('[data-d]').forEach((row) => { row.onclick = () => go('detail', row.dataset.d); });
   document.querySelectorAll('tr.pick[data-id]').forEach((row) => {
     row.onclick = () => { const d = document.querySelector(`tr.detail[data-for="${row.dataset.id}"]`); d.hidden = !d.hidden; row.classList.toggle('open', !d.hidden); };
@@ -750,7 +938,7 @@ async function viewRecurring() {
   document.querySelectorAll('tr.detail').forEach((row) => {
     const sch = r.items.find((x) => x.id === row.dataset.for);
     row.querySelector('[data-a=toggle]').onclick = async () => { await api.updateRecurring(sch.id, { active: !sch.active }); viewRecurring(); };
-    confirmButton(row.querySelector('[data-a=del]'), { title: `Stop repeating ${company(sch.billTo)}?`, text: 'Drafts already made are kept.', confirm: 'Stop repeating' }, async () => { await api.removeRecurring(sch.id); viewRecurring(); });
+    confirmButton(row.querySelector('[data-a=del]'), { title: t('stop_title', { name: company(sch.billTo) }), text: t('stop_text'), confirm: t('stop_repeating') }, async () => { await api.removeRecurring(sch.id); viewRecurring(); });
   });
   const startFor = () => {
     const e = templates.find((x) => x.id === $('#rn-tpl').value);
@@ -763,7 +951,7 @@ async function viewRecurring() {
   $('#rn-go').onclick = async () => {
     $('#rn-errrow').hidden = true;
     const bad = (text) => { $('#rn-err').textContent = text; $('#rn-errrow').hidden = false; shake($('#rn-go')); };
-    if (!$('#rn-tpl').value) { bad('Save an invoice first to use as a template'); return; }
+    if (!$('#rn-tpl').value) { bad(t('need_template')); return; }
     const res = await api.addRecurring($('#rn-tpl').value, $('#rn-every').value, $('#rn-start').value);
     if (!res.ok) { bad(res.error); return; }
     await reload(); renderSide(); viewRecurring();
@@ -784,8 +972,8 @@ function typedValues() {
 function settingsPreview() {
   const values = S.collect ? S.collect() : typedValues();
   const data = {
-    number: 'AL-2026-001', date: longFromISO(today()), bill_to: 'Jane Smith, Acme Ltd', bill_to_address: '1 High Street\nTown, AB1 2CD', project: 'Website redesign',
-    lines: [{ date: dmyFromISO(today()), description: 'Development work', hours: '8', rate: values.DEFAULT_RATE || '20' }],
+    number: 'AL-2026-001', date: longFromISO(today()), bill_to: 'Jane Smith, Acme Ltd', bill_to_address: '1 High Street\nTown, AB1 2CD', project: t('project_ph'),
+    lines: [{ date: dmyFromISO(today()), description: t('sample_work'), hours: '8', rate: values.DEFAULT_RATE || '20' }],
   };
   requestPreview(() => api.previewHtml({ data, config: values }), 120);
 }
@@ -796,45 +984,53 @@ const REMINDER_DEFAULT = [
   'This is a final reminder about invoice {number} for {project}. It was due on {due} and is now {days} days overdue. Please arrange payment this week, or tell me if there is a problem.',
 ];
 function viewReminder(n) {
-  const names = ['First', 'Second', 'Final'];
-  $('#title').textContent = `${names[n - 1]} reminder`;
-  const vars = [['{number}', 'Invoice number'], ['{project}', 'Project'], ['{due}', 'Due date'], ['{days}', 'Days overdue']];
-  $('#view').innerHTML = `<div class="one"><div class="bar tight">${vars.map(([v, l]) => `<button class="btn" data-v="${v}">${l}</button>`).join('')}</div>
-    <div class="g block"><textarea id="rem-text" class="big" placeholder="${esc(REMINDER_DEFAULT[n - 1])}"></textarea></div>
-    <div class="bar"><button class="btn primary" id="rem-save">Save</button><button class="btn" id="rem-reset">Use default</button><button class="btn" id="rem-back">Back</button><span class="note" id="msg"></span></div></div>`;
-  const t = $('#rem-text');
-  t.value = S.values[`REMINDER_${n}`] || REMINDER_DEFAULT[n - 1];
-  document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => { t.setRangeText(b.dataset.v, t.selectionStart, t.selectionEnd, 'end'); t.focus(); }; });
+  $('#title').textContent = t(`rem_${n}`);
+  const vars = [['{number}', t('v_number')], ['{project}', t('project')], ['{due}', t('v_due')], ['{days}', t('v_days')]];
+  $('#view').innerHTML = `<div class="one"><div class="bar tight">${vars.map(([v, l]) => `<button class="btn" data-v="${v}">${esc(l)}</button>`).join('')}</div>
+    <div class="g block"><textarea id="rem-text" class="big" placeholder="${esc(REMINDER_DEFAULT[n - 1])}"></textarea></div>${S.lang && S.lang !== 'en' ? `<p class="note">${t('rem_english')}</p>` : ''}
+    <div class="bar"><button class="btn primary" id="rem-save">${t('save')}</button><button class="btn" id="rem-reset">${t('use_default')}</button><button class="btn" id="rem-back">${t('back')}</button><span class="note" id="msg"></span></div></div>`;
+  const box = $('#rem-text');
+  box.value = S.values[`REMINDER_${n}`] || REMINDER_DEFAULT[n - 1];
+  document.querySelectorAll('[data-v]').forEach((b) => { b.onclick = () => { box.setRangeText(b.dataset.v, box.selectionStart, box.selectionEnd, 'end'); box.focus(); }; });
   const save = async (text) => {
     const r = await api.saveConfig({ ...S.values, [`REMINDER_${n}`]: text });
     if (!r.ok) { $('#msg').className = 'note err'; $('#msg').textContent = r.error; return; }
     await reload(); go('settings');
   };
-  $('#rem-save').onclick = () => save(t.value.trim() === REMINDER_DEFAULT[n - 1] ? '' : t.value);
-  $('#rem-reset').onclick = () => { t.value = REMINDER_DEFAULT[n - 1]; t.focus(); };
+  $('#rem-save').onclick = () => save(box.value.trim() === REMINDER_DEFAULT[n - 1] ? '' : box.value);
+  $('#rem-reset').onclick = () => { box.value = REMINDER_DEFAULT[n - 1]; box.focus(); };
   $('#rem-back').onclick = () => go('settings');
-  t.focus();
+  box.focus();
 }
 function viewSettings() {
-  $('#title').textContent = 'Settings';
+  $('#title').textContent = t('settings');
   const by = Object.fromEntries((S.fields || []).map((f) => [f.key, f]));
-  const row = (k) => `<div class="fr"><label>${esc(by[k].label)}</label><input data-key="${k}" autocomplete="off" placeholder="${esc(HINTS[k] || '')}"></div>`;
+  // The address prints as lines on the invoice, so it gets a box that keeps them.
+  const row = (k) => `<div class="fr"><label>${esc(t(`f_${k}`))}</label>${k === 'ADDRESS' ? `<textarea data-key="${k}" placeholder="${esc(hint(k))}"></textarea>` : `<input data-key="${k}" autocomplete="off" placeholder="${esc(hint(k))}">`}</div>`;
   $('#view').innerHTML = `<div class="cols"><div>
-    ${GROUPS.map(([title, keys]) => `<p class="cap">${title}</p><div class="g">${keys.map(row).join('')}</div>`).join('')}
-    <p class="cap">Follow-up messages</p><div class="g">
-      ${[1, 2, 3].map((n) => `<div class="fr"><label>${['First', 'Second', 'Final'][n - 1]} reminder</label><button class="link end" data-rem="${n}">${S.values['REMINDER_' + n] ? 'Edit' : 'Default'}</button></div>`).join('')}</div>
-    <p class="cap">App</p><div class="g">
-      <div class="fr"><label>Appearance</label><div class="seg icons end" id="appearance">
-        ${[['system', ICON_MONITOR], ['light', ICON_SUN], ['dark', ICON_MOON]].map(([a, svg]) => `<button data-a="${a}" title="${a[0].toUpperCase() + a.slice(1)}" aria-label="${a}">${svg}</button>`).join('')}</div></div>
-      <div class="fr"><label>Invoice style</label><select id="style">${['classic', 'modern', 'minimal'].map((a) => `<option value="${a}">${a[0].toUpperCase() + a.slice(1)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Accent colour</label><div class="swatches" id="accent">
-        ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(a.name)}" style="background:#${a.hex}"></button>`).join('')}</div></div>
-      <div class="fr"><label>Font</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.label)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Currency</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
-      <div class="fr"><label>Keep invoice history</label><button class="sw" id="keep" role="switch"></button></div>
-      <div class="fr"><label>Log files</label><button class="link end" id="logs">Open folder</button></div>
-      <div class="fr"><label>Version</label><span class="end dim">${esc(S.version || '')}</span></div>
-      <div class="fr"><label>History</label><button class="link end" id="clear">Clear history</button></div></div>
+    ${GROUPS.map(([title, keys]) => `<p class="cap">${t(title)}</p><div class="g">${keys.map(row).join('')}</div>`).join('')}
+    <p class="cap">${t('g_form')}</p><div class="g">
+      <div class="fr"><label>${t('show_address')}</label><button class="sw" id="show-address" role="switch"></button></div>
+      <div class="fr"><label>${t('project')}</label><button class="sw" id="show-project" role="switch"></button></div></div>
+    <p class="cap">${t('g_followup')}</p><div class="g">
+      ${[1, 2, 3].map((n) => `<div class="fr"><label>${t('rem_' + n)}</label><button class="link end" data-rem="${n}">${S.values['REMINDER_' + n] ? t('edit') : t('default')}</button></div>`).join('')}</div>
+    <p class="cap">${t('g_app')}</p><div class="g">
+      <div class="fr"><label>${t('appearance')}</label><div class="seg icons end" id="appearance">
+        ${[['system', ICON_MONITOR], ['light', ICON_SUN], ['dark', ICON_MOON]].map(([a, svg]) => `<button data-a="${a}" title="${esc(t(`ap_${a}`))}" aria-label="${esc(t(`ap_${a}`))}">${svg}</button>`).join('')}</div></div>
+      <div class="fr"><label>${t('invoice_style')}</label><select id="style">${(S.styles || []).map((a) => `<option value="${a}">${t(`style_${a}`)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('logo')}</label><div class="logo-pick end"><img class="logo-thumb" id="logo-img" alt="" title="${esc(t('change_logo'))}" hidden>
+        <button class="link" id="logo-choose">${t('choose')}</button><button class="link" id="logo-clear" hidden>${t('remove')}</button></div></div>
+      <div class="fr"><label>${t('accent')}</label><div class="swatches" id="accent">
+        ${(S.accents || []).map((a) => `<button data-a="${a.hex}" title="${esc(t(`acc_${a.name}`))}" style="background:#${a.hex}"></button>`).join('')}</div></div>
+      <div class="fr"><label>${t('text_size')}</label><select id="size">${(S.textSizes || []).map((a) => `<option value="${a}">${t(`size_${a}`)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('font')}</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.name ? f.label : t('font_match'))}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('language')}</label><select id="language">${(S.langs || []).map((l) => `<option value="${l.code}">${esc(l.name)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('currency')}</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('keep_history')}</label><button class="sw" id="keep" role="switch"></button></div>
+      <div class="fr"><label>${t('log_files')}</label><button class="link end" id="logs">${t('open_folder')}</button></div>
+      <div class="fr"><label>${t('support')}</label><button class="link end" id="support">${t('support_btn')}</button></div>
+      <div class="fr"><label>${t('version')}</label><span class="end dim">${esc(S.version || '')}</span></div>
+      <div class="fr"><label>${t('history')}</label><button class="link end" id="clear">${t('clear_history')}</button></div></div>
     <div class="bar"><span class="note" id="msg"></span></div>
   </div><div class="preview" id="preview"></div></div>`;
   for (const k of Object.keys(by)) {
@@ -845,31 +1041,59 @@ function viewSettings() {
   let keep = S.values.KEEP_HISTORY !== 'off';
   let style = S.values.STYLE || 'classic';
   let accent = S.values.ACCENT || '2563EB';
+  const hiddenNow = new Set(String(S.values.FORM_HIDE || '').split(',').filter(Boolean));
   const paint = () => {
     $('#appearance').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === appearance));
     $('#keep').classList.toggle('on', keep);
+    for (const k of ['address', 'project']) $(`#show-${k}`).classList.toggle('on', !hiddenNow.has(k));
+    $('#logo-img').hidden = !S.logo;
+    $('#logo-clear').hidden = !S.logo;
+    $('#logo-choose').hidden = !!S.logo;
+    if (S.logo) $('#logo-img').src = S.logo;
     $('#style').value = style;
     $('#accent').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === accent));
-    $('#accent').closest('.fr').hidden = style === 'classic';
+    $('#accent').closest('.fr').hidden = (S.plainStyles || []).includes(style);
   };
   $('#currency').value = S.values.CURRENCY || 'GBP';
   $('#currency').onchange = () => { settingsPreview(); };
   $('#logs').onclick = () => api.openLogs();
+  $('#support').onclick = () => api.openSupport();
   document.querySelectorAll('[data-rem]').forEach((b) => { b.onclick = () => go('reminder', b.dataset.rem); });
   paint();
   $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); S.queueSave(0); }; });
   $('#keep').onclick = () => { keep = !keep; paint(); S.queueSave(0); };
+  for (const k of ['address', 'project']) {
+    $(`#show-${k}`).onclick = () => { if (hiddenNow.has(k)) hiddenNow.delete(k); else hiddenNow.add(k); paint(); settingsPreview(); S.queueSave(0); };
+  }
+  const chooseLogo = async () => {
+    const r = await api.pickLogo();
+    if (!r.ok) { $('#msg').className = 'note err'; $('#msg').textContent = r.error; return; }
+    if (r.logo === null) return;
+    await reload(); paint(); settingsPreview();
+  };
+  $('#logo-choose').onclick = chooseLogo;
+  $('#logo-img').onclick = chooseLogo;
+  $('#logo-clear').onclick = async () => { await api.removeLogo(); await reload(); paint(); settingsPreview(); };
   $('#style').onchange = () => { style = $('#style').value; paint(); settingsPreview(); S.queueSave(0); };
+  $('#language').value = S.lang || 'en';
+  $('#language').onchange = async () => {
+    await api.saveConfig({ ...S.collect(), LANGUAGE: $('#language').value });
+    await reload(); renderSide(); viewSettings();
+  };
+  $('#size').value = S.values.TEXT_SIZE || 'medium';
+  $('#size').onchange = () => { settingsPreview(); S.queueSave(0); };
   $('#font').value = S.values.FONT || '';
   $('#font').onchange = settingsPreview;
   $('#accent').querySelectorAll('button').forEach((b) => { b.onclick = () => { accent = b.dataset.a; paint(); settingsPreview(); S.queueSave(0); }; });
-  $('#view').addEventListener('input', () => { settingsPreview(); S.queueSave(600); });
+  // On the page's own root, which goes when the page does: a listener on #view would outlive Settings and
+  // fire the Settings preview and save on every keystroke in the invoice form.
+  $('#view').firstElementChild.addEventListener('input', () => { settingsPreview(); S.queueSave(600); });
   const msg = $('#msg');
   const clear = $('#clear');
   clear.onclick = async () => {
-    if (clear.dataset.armed !== '1') { clear.dataset.armed = '1'; clear.textContent = 'Click again to clear'; return; }
-    await api.clearHistory(); await reload(); renderSide(); clear.dataset.armed = ''; clear.textContent = 'Clear history';
-    msg.className = 'note ok'; msg.textContent = 'History cleared';
+    if (clear.dataset.armed !== '1') { clear.dataset.armed = '1'; clear.textContent = t('click_clear'); return; }
+    await api.clearHistory(); await reload(); renderSide(); clear.dataset.armed = ''; clear.textContent = t('clear_history');
+    msg.className = 'note ok'; msg.textContent = t('history_cleared');
   };
   S.collect = () => {
     const values = {};
@@ -877,8 +1101,9 @@ function viewSettings() {
     for (const n of [1, 2, 3]) values[`REMINDER_${n}`] = S.values[`REMINDER_${n}`] || '';
     values.APPEARANCE = appearance;
     values.CURRENCY = $('#currency').value;
-    values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value;
+    values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value; values.TEXT_SIZE = $('#size').value; values.LANGUAGE = $('#language').value;
     values.KEEP_HISTORY = keep ? 'on' : 'off';
+    values.FORM_HIDE = [...hiddenNow].join(',');
     return values;
   };
   // Settings save themselves: text after a short pause, switches and menus straight away.
@@ -893,7 +1118,7 @@ function viewSettings() {
       if (!r.ok) { if (m) { m.className = 'note err'; m.textContent = r.error; } return; }
       await reload(); renderSide();
       const m2 = $('#msg');
-      if (m2) { m2.className = 'note ok'; m2.textContent = 'Saved'; clearTimeout(fade); fade = setTimeout(() => { const n = $('#msg'); if (n && n.textContent === 'Saved') n.textContent = ''; }, 1500); }
+      if (m2) { m2.className = 'note ok'; m2.textContent = t('saved'); clearTimeout(fade); fade = setTimeout(() => { const n = $('#msg'); if (n && n.textContent === t('saved')) n.textContent = ''; }, 1500); }
     });
   };
   const queue = (delay) => { clearTimeout(timer); timer = setTimeout(() => { timer = null; persist(); }, delay); };
@@ -902,6 +1127,35 @@ function viewSettings() {
   S.values = { ...S.values };
   settingsPreview();
 }
+
+// ---------- tooltips ----------
+// The native title tooltip waits over a second and can't be sped up, so hover text shows in our own bubble
+// after 300ms. Any element with a title takes part: the title moves to data-tip on first hover (which stops
+// the native one) and is read again whenever code sets a new title.
+const TIP = { el: null, timer: null, on: null };
+function hideTip() { clearTimeout(TIP.timer); TIP.on = null; if (TIP.el) TIP.el.classList.remove('show'); }
+document.addEventListener('mouseover', (e) => {
+  const host = e.target.closest && e.target.closest('[title], [data-tip]');
+  if (host === TIP.on) return;
+  hideTip();
+  if (!host) return;
+  if (host.hasAttribute('title')) { host.dataset.tip = host.getAttribute('title'); host.removeAttribute('title'); }
+  if (!host.dataset.tip) return;
+  TIP.on = host;
+  TIP.timer = setTimeout(() => {
+    if (TIP.on !== host || !host.isConnected) return;
+    if (!TIP.el) { TIP.el = document.createElement('div'); TIP.el.className = 'tip'; TIP.el.setAttribute('role', 'tooltip'); document.body.appendChild(TIP.el); }
+    TIP.el.textContent = host.dataset.tip;
+    const r = host.getBoundingClientRect();
+    const w = TIP.el.offsetWidth;
+    const h = TIP.el.offsetHeight;
+    const below = r.bottom + 6 + h < window.innerHeight;
+    TIP.el.style.left = `${Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2))}px`;
+    TIP.el.style.top = `${below ? r.bottom + 6 : r.top - h - 6}px`;
+    TIP.el.classList.add('show');
+  }, 300);
+});
+for (const ev of ['mousedown', 'keydown', 'wheel', 'blur']) window.addEventListener(ev, hideTip, true);
 
 // ---------- changes made outside the window (the command line) ----------
 let externalBusy = false;

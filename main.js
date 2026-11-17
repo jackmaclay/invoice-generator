@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, clipboard, safeStorage, nativeTheme, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, clipboard, ClipboardItem, safeStorage, nativeTheme, dialog, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const gen = require('./src/generator');
@@ -12,11 +12,17 @@ const { createOps } = require('./src/ops');
 const { runCommand } = require('./src/cli');
 const preview = require('./src/preview');
 const invoice = require('./src/invoice');
+const i18n = require('./src/i18n');
 const { watchForUpdate } = require('./src/updates');
 const { htmlToPdf } = require('./src/pdf');
+const { SUPPORT_URL } = require('./src/support');
+const { copyEmail } = require('./src/clipboard');
 
 if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_USERDATA);
 
+const IS_MAC = process.platform === 'darwin';
+// INVOICE_PLATFORM only changes how the window looks (to check the Windows and Linux layout on a Mac).
+const PLATFORM = process.env.INVOICE_PLATFORM || process.platform;
 const TEST = process.env.INVOICE_TEST === '1';
 const DEV = process.env.INVOICE_DEV === '1';
 const CLI = process.argv.includes('--cli');
@@ -50,6 +56,16 @@ const applyAppearance = (values) => {
   nativeTheme.themeSource = ['light', 'dark'].includes(values.APPEARANCE) ? values.APPEARANCE : 'system';
 };
 
+const logo = require('./src/logo');
+const userDir = () => app.getPath('userData');
+// The data URI is kept until the logo changes, so config:get and the preview don't re-read the file each time.
+let logoCache = null;
+const logoData = (values) => {
+  if (!logoCache || logoCache.name !== values.LOGO) logoCache = { name: values.LOGO, uri: logo.dataUri(values, userDir()) };
+  return logoCache.uri;
+};
+const withLogo = (values) => ({ ...values, LOGO_DATA: logoData(values) });
+
 // Hotfix: index.html, app.css and renderer.js in <userData>/ui replace the bundled copies, so UI changes
 // ship with `npm run hotfix` and a relaunch. Full builds delete that folder. preload.js is never overridden.
 function uiRoot() {
@@ -64,12 +80,16 @@ function createWindow() {
     minWidth: 860,
     minHeight: 560,
     title: 'Invoice',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 20, y: 20 },
+    // Mac: hidden title bar over a glass window. Windows and Linux: the native frame, an opaque window and a
+    // menu bar that stays hidden until Alt is pressed.
+    ...(IS_MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 20, y: 20 } } : { autoHideMenuBar: true }),
     ...(TEST
       ? { backgroundColor: '#3a3d47', show: false }
-      : { vibrancy: 'under-window', visualEffectState: 'active', backgroundColor: '#00000000', transparent: true }),
+      : IS_MAC
+        ? { vibrancy: 'under-window', visualEffectState: 'active', backgroundColor: '#00000000', transparent: true }
+        : { backgroundColor: nativeTheme.shouldUseDarkColors ? '#161618' : '#EDEDF0' }),
     webPreferences: {
+      additionalArguments: [`--invoice-platform=${PLATFORM}`],
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -119,9 +139,10 @@ function registerHandlers() {
   // except inside this document, which is the invoice itself.
   ipcMain.handle('preview:html', guard('preview:html', (req) => {
     const config = req.config ? cfg.mergeSaved(store.load(), req.config) : store.load();
-    return { html: invoice.invoiceHTML(req.data || {}, config) };
+    return { html: invoice.invoiceHTML(req.data || {}, withLogo(config)) };
   }));
   ipcMain.handle('preview:pdf', guard('preview:pdf', async (p) => {
+    if (!IS_MAC) throw new Error('A saved PDF is previewed with Quick Look, which is Mac only');
     if (!ops.inOutputFolder(p)) throw new Error('Not an invoice file');
     const work = path.join(app.getPath('userData'), 'preview');
     fs.mkdirSync(work, { recursive: true, mode: 0o700 });
@@ -142,15 +163,41 @@ function registerHandlers() {
       currencies: cfg.CURRENCIES,
       accents: cfg.ACCENTS,
       fonts: cfg.FONTS,
+      logo: logoData(values),
+      lang: i18n.known(values.LANGUAGE),
+      langs: i18n.LANGUAGES,
+      strings: i18n.strings(values.LANGUAGE),
       styles: cfg.STYLES,
+      plainStyles: cfg.PLAIN_STYLES,
+      textSizes: cfg.TEXT_SIZES,
       version: app.getVersion(),
     };
   }));
+  ipcMain.handle('logo:pick', guard('logo:pick', async () => {
+    const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const picked = await dialog.showOpenDialog(win, { title: 'Choose a logo', properties: ['openFile'], filters: [{ name: 'Image', extensions: ['png', 'jpg', 'jpeg', 'svg'] }] });
+    if (picked.canceled || !picked.filePaths.length) return { logo: null };
+    const name = logo.copyIn(picked.filePaths[0], userDir());
+    logoCache = null;
+    await store.save({ ...store.load(), LOGO: name });
+    log.info('logo set');
+    return { logo: logoData({ LOGO: name }) };
+  }));
+  ipcMain.handle('logo:remove', guard('logo:remove', async () => {
+    logo.drop(userDir());
+    logoCache = null;
+    await store.save({ ...store.load(), LOGO: '' });
+    log.info('logo removed');
+    return {};
+  }));
   ipcMain.handle('app:restart', () => { log.info('restart for update'); app.relaunch(); app.exit(0); });
+  ipcMain.handle('app:support', guard('app:support', () => { shell.openExternal(SUPPORT_URL); return {}; }));
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
   ipcMain.handle('config:save', guard('config:save', async (posted) => {
-    const merged = cfg.mergeSaved(store.load(), posted);
+    // The window leaves LOGO out (logo:pick and logo:remove own it), so a save racing them can't undo it.
+    const current = store.load();
+    const merged = { ...cfg.mergeSaved(current, posted), ...('LOGO' in posted ? {} : { LOGO: current.LOGO || '' }) };
     const problem = cfg.validate(merged);
     if (problem) throw new Error(problem);
     await store.save(merged);
@@ -167,6 +214,7 @@ function registerHandlers() {
   ipcMain.handle('history:update', guard('history:update', (id, patch) => { if (patch.status) ops.setStatus(id, patch.status); return {}; }));
   ipcMain.handle('history:payment', guard('history:payment', (id, p, opts) => { ops.addPayment(id, p, opts || {}); return {}; }));
   ipcMain.handle('history:payment-remove', guard('history:payment-remove', (id, paymentId) => { ops.removePayment(id, paymentId); return {}; }));
+  ipcMain.handle('history:receipt', guard('history:receipt', (id) => ops.makeReceipt(id)));
   ipcMain.handle('history:void', guard('history:void', (id, on) => { ops.setVoid(id, on); return {}; }));
   ipcMain.handle('history:reminder', guard('history:reminder', (id) => { ops.markReminder(id); return {}; }));
   ipcMain.handle('history:remind-email', guard('history:remind-email', (id) => ({ email: ops.reminderEmail(id) })));
@@ -221,9 +269,12 @@ function registerHandlers() {
     shell.showItemInFolder(p);
     return {};
   }));
-  ipcMain.handle('email:copy', guard('email:copy', ({ html, text }) => {
-    clipboard.write({ html, text });
-    return {};
+  // The letter goes on the clipboard and the PDF is shown selected in its folder, ready to drag into the email.
+  ipcMain.handle('email:copy', guard('email:copy', async ({ html, text, pdf }) => {
+    await copyEmail({ html, text }, { clipboard, ClipboardItem });
+    const revealed = !!pdf && ops.inOutputFolder(pdf) && fs.existsSync(pdf);
+    if (revealed) shell.showItemInFolder(pdf);
+    return { revealed };
   }));
 }
 
@@ -251,7 +302,7 @@ function makeOps() {
   clients = createClients(dataDir());
   recurring = createRecurring(dataDir());
   expenses = createExpenses(dataDir());
-  ops = createOps({ store, history, clients, recurring, expenses, log, renderPdf: htmlToPdf, paths: { dataDir: dataDir() } });
+  ops = createOps({ store, history, clients, recurring, expenses, log, renderPdf: htmlToPdf, paths: { dataDir: dataDir(), userData: userDir() } });
 }
 
 // `Invoice --cli <command>`: no window, one command, JSON out, then exit. See src/cli.js.
@@ -302,6 +353,7 @@ if (CLI) {
     })();
     ready.catch((e) => log.error(`profile failed to load: ${e.stack || e}`));
     log.info(`start v${app.getVersion()} electron ${process.versions.electron} ${process.platform} ${process.arch}`);
+    if (!IS_MAC) Menu.setApplicationMenu(null);
     registerHandlers();
     const win = createWindow();
     watchData(win);
@@ -312,6 +364,6 @@ if (CLI) {
 
   app.on('before-quit', () => log.info('quit'));
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    if (!IS_MAC) app.quit();
   });
 }

@@ -3,12 +3,18 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 
+const platformArg = process.argv.find((a) => a.startsWith('--invoice-platform='));
+
 contextBridge.exposeInMainWorld('api', {
+  platform: platformArg ? platformArg.split('=')[1] : process.platform,
   getConfig: call('config:get'),
   saveConfig: call('config:save'),
   nextNumber: call('invoice:next'),
   generate: call('invoice:generate'),
+  pickLogo: call('logo:pick'),
+  removeLogo: call('logo:remove'),
   openLogs: call('app:logs'),
+  openSupport: call('app:support'),
   restart: call('app:restart'),
   onDataChanged: (callback) => ipcRenderer.on('data:changed', () => callback()),
   onUpdateReady: (callback) => ipcRenderer.on('update:ready', () => callback()),
@@ -25,6 +31,7 @@ contextBridge.exposeInMainWorld('api', {
   copyEmail: call('email:copy'),
   addPayment: call('history:payment'),
   removePayment: call('history:payment-remove'),
+  makeReceipt: call('history:receipt'),
   voidEntry: call('history:void'),
   logReminder: call('history:reminder'),
   reminderEmail: call('history:remind-email'),

@@ -56,7 +56,7 @@ test('create fills in number, date, rate and saves a pdf; dry run saves nothing'
   assert.ok(fs.existsSync(made.json.pdf));
   const next = await run(['create'], JSON.stringify(doc));
   assert.equal(next.json.item.number, 'AL-2026-002');
-  assert.match(next.json.email.text, /Amount due/);
+  assert.match(next.json.email.text, /Please find attached invoice/);
 });
 
 test('pay, status, show and list agree on the balance', async () => {
@@ -179,4 +179,115 @@ test('recurring: add, pause, resume and remove a schedule', async () => {
   assert.equal((await run(['recurring', 'resume', id])).json.items[0].active, true);
   assert.equal((await run(['recurring', 'remove', id])).code, 2); // needs --yes
   assert.equal((await run(['recurring', 'remove', id, '--yes'])).json.items.length, 0);
+});
+
+test('create embeds the logo, follows the language and style, and accepts a hidden project', async () => {
+  const dir = fs.mkdtempSync(path.join(root, 'feat-'));
+  process.env.INVOICE_OUT = path.join(dir, 'out');
+  fs.writeFileSync(path.join(dir, 'logo.png'), Buffer.from([137, 80, 78, 71]));
+  const seen = [];
+  const config = { ...values, LOGO: 'logo.png', FORM_HIDE: 'project', LANGUAGE: 'de', STYLE: 'bold', CLOSING_NOTE: 'Danke schön,' };
+  const ops = createOps({
+    store: { load: () => ({ ...config }), exists: () => true }, history: createHistory(dir), clients: createClients(dir),
+    recurring: createRecurring(dir), expenses: createExpenses(dir), renderPdf: async (html) => { seen.push(html); return Buffer.from('%PDF-fake'); },
+    paths: { dataDir: dir, userData: dir },
+  });
+  const r = await runCommand(['create'], { ops, version: 't', stdin: async () => JSON.stringify({ ...doc, project: undefined }), isTTY: false });
+  assert.equal(r.code, 0, r.err);
+  assert.match(seen[0], /class="logo" alt="" src="data:image\/png;base64,/);
+  assert.match(seen[0], /RECHNUNG/);
+  assert.match(seen[0], /Danke schön,/);
+  assert.ok(!seen[0].includes('Projekt:'));
+});
+
+test('receipt: made from the payments on an invoice, updated in place, never counted as income', async () => {
+  const { run, ops } = setup();
+  const { invoiceHTML } = require('../src/invoice');
+  const inv = (await run(['create'], JSON.stringify(doc))).json.item;
+  const none = await run(['receipt', inv.id]);
+  assert.equal(none.code, 1);
+  assert.match(none.error, /No payments/);
+  await run(['pay', inv.id, '--amount', '100', '--date', '2026-11-04', '--method', 'Cash']);
+  const before = ops.summary('all');
+  const first = await run(['receipt', inv.id]);
+  assert.equal(first.code, 0);
+  assert.equal(first.json.item.kind, 'receipt');
+  assert.equal(first.json.item.number, 'RAL-2026-001');
+  assert.equal(first.json.item.total, '£100.00');
+  assert.match(first.json.email.text, /a receipt for your payment of £100\.00\. £159\.50 is still due on invoice AL-2026-001\. Thank you\./);
+  assert.deepEqual(ops.summary('all'), before);
+  assert.equal(ops.show(inv.id).receipt, 'RAL-2026-001');
+
+  await run(['pay', inv.id, '--amount', '159.50']);
+  const again = await run(['receipt', inv.id]);
+  assert.equal(again.json.item.number, 'RAL-2026-001');
+  assert.equal(again.json.item.total, '£259.50');
+  assert.match(again.json.email.text, /a receipt for your payment of £259\.50\. Thank you\./);
+  assert.doesNotMatch(again.json.email.text, /—/);
+  assert.equal(ops.list().items.filter((e) => e.kind === 'receipt').length, 1);
+  assert.equal(ops.show('RAL-2026-001').effective, 'receipt');
+
+  const data = ops.show('RAL-2026-001').data;
+  const html = invoiceHTML(data, values);
+  assert.match(html, /RECEIPT/);
+  assert.match(html, /Payments received/);
+  assert.match(html, /Paid in full/);
+  assert.match(html, /Receipt for invoice:.*AL-2026-001/s);
+  assert.doesNotMatch(html, /99887766/);
+  assert.match(invoiceHTML(data, { ...values, LANGUAGE: 'de' }), /QUITTUNG[\s\S]*Bar/);
+
+  const forged = await run(['create'], JSON.stringify({ ...doc, kind: 'receipt' }));
+  assert.equal(forged.code, 1);
+  assert.match(forged.error, /made from a paid invoice/);
+  await run(['remove', 'RAL-2026-001', '--yes']);
+  assert.equal(ops.show(inv.id).receipt, null);
+  await run(['void', inv.id, '--yes']);
+  assert.match((await run(['receipt', inv.id])).error, /made from invoices/);
+});
+
+test('receipt goes out of date on any change to the invoice payments, and updating it clears that', async () => {
+  const { run, ops, dir } = setup();
+  const history = createHistory(dir);
+  const inv = (await run(['create'], JSON.stringify(doc))).json.item;
+  await run(['pay', inv.id, '--amount', '100', '--date', '2026-11-04', '--method', 'Cash']);
+  await run(['pay', inv.id, '--amount', '50', '--date', '2026-11-04', '--method', 'Cash']);
+  await run(['receipt', inv.id]);
+  const stale = () => [ops.show(inv.id), ops.show('RAL-2026-001')].map((e) => ops.decorate([e], ops.list().items)[0].receiptStale);
+  assert.deepEqual(stale(), [false, false]);
+  const edit = (fn) => { const e = history.get(inv.id); history.update(inv.id, { payments: fn(e.payments.map((p) => ({ ...p }))) }); };
+  // Same total, different date: the case the old total-only check missed.
+  for (const change of [
+    (ps) => { ps[1].date = '2026-11-17'; return ps; },
+    (ps) => { ps[1].method = 'Card'; return ps; },
+    (ps) => { ps[0].amount = 5000; ps[1].amount = 10000; return ps; },
+    (ps) => ps.slice(0, 1),
+  ]) {
+    const saved = history.get(inv.id).payments;
+    edit(change);
+    assert.deepEqual(stale(), [true, true]);
+    history.update(inv.id, { payments: saved });
+    assert.deepEqual(stale(), [false, false]);
+  }
+  await run(['pay', inv.id, '--amount', '10', '--date', '2026-11-18']);
+  assert.deepEqual(stale(), [true, true]);
+  await run(['receipt', inv.id]);
+  assert.deepEqual(stale(), [false, false]);
+});
+
+test('hide: a document can leave address or project off by itself, and the Settings default still applies to the rest', async () => {
+  const { run, ops } = setup();
+  const { invoiceHTML } = require('../src/invoice');
+  const made = await run(['create'], JSON.stringify({ ...doc, bill_to_address: '9 Side Road', hide: 'project,address' }));
+  assert.equal(made.code, 0);
+  const d = ops.show(made.json.item.id).data;
+  assert.equal(d.hide, 'project,address');
+  assert.equal(d.project, '');
+  assert.equal(d.bill_to_address, '');
+  assert.doesNotMatch(made.json.email.text, /Site build/);
+  const html = invoiceHTML({ ...d, project: 'Site build', bill_to_address: '9 Side Road' }, values);
+  assert.doesNotMatch(html, /Site build|9 Side Road/);
+  // No hide of its own: the Settings switch decides, and an address is left off when it is switched off.
+  assert.doesNotMatch(invoiceHTML({ ...doc, bill_to_address: '9 Side Road' }, { ...values, FORM_HIDE: 'address' }), /9 Side Road/);
+  assert.match(invoiceHTML({ ...doc, bill_to_address: '9 Side Road', hide: '' }, { ...values, FORM_HIDE: 'address' }), /9 Side Road/);
+  assert.match((await run(['create'], JSON.stringify({ ...doc, hide: 'phone' }))).error, /hide takes address/);
 });

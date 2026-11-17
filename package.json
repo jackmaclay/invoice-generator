@@ -11,6 +11,8 @@
     "hotfix": "./scripts/hotfix.sh",
     "icon": "./scripts/make-icon.sh",
     "dev": "node scripts/dev.js",
+    "build:win": "electron-builder --win --x64",
+    "build:linux": "electron-builder --linux --x64",
     "cli": "./scripts/invoice",
     "dev:cli": "INVOICE_DEV=1 INVOICE_USERDATA=.dev/userdata INVOICE_OUT=.dev/invoices INVOICE_LOG=.dev/logs ./scripts/invoice"
   },
@@ -44,6 +46,23 @@
     "dmg": {
       "sign": true,
       "title": "Invoice ${version}"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Office"
     }
   },
   "author": "Jack Maclay"

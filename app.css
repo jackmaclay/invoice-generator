@@ -1,19 +1,29 @@
 :root {
   color-scheme: light dark;
-  --main:#FFFFFF; --ink:#1D1D1F; --mute:#6E6E73; --sep:rgba(0,0,0,.1); --group:rgba(0,0,0,.04); --hover:rgba(0,0,0,.06); --active:rgba(0,0,0,.1);
+  --sep-strong:rgba(0,0,0,.22); --tip-bg:#2C2C2E; --tip-ink:#F5F5F7; --main:#FFFFFF; --ink:#1D1D1F; --mute:#6E6E73; --sep:rgba(0,0,0,.1); --group:rgba(0,0,0,.04); --hover:rgba(0,0,0,.06); --active:rgba(0,0,0,.1);
   --side:rgba(255,255,255,.34); --accent:#007AFF; --red:#FF3B30; --orange:#FF9500; --green:#34C759; --field:rgba(0,0,0,.05);
   --r-win:16px; --r-group:10px; --r-ctl:7px;
+  --win:#EDEDF0; --side-solid:#E4E4E8;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --main:#1E1E20; --ink:#F5F5F7; --mute:#98989D; --sep:rgba(255,255,255,.1); --group:rgba(255,255,255,.06); --hover:rgba(255,255,255,.07);
+  :root { --win:#161618; --side-solid:#232326; }
+  :root { --sep-strong:rgba(255,255,255,.24); --tip-bg:#F2F2F7; --tip-ink:#1D1D1F; --main:#1E1E20; --ink:#F5F5F7; --mute:#98989D; --sep:rgba(255,255,255,.1); --group:rgba(255,255,255,.06); --hover:rgba(255,255,255,.07);
     --active:rgba(255,255,255,.12); --side:rgba(30,30,32,.38); --accent:#0A84FF; --red:#FF453A; --orange:#FF9F0A; --green:#30D158; --field:rgba(255,255,255,.07); }
 }
 * { box-sizing:border-box; }
-html, body { margin:0; height:100%; background:transparent; color:var(--ink); overflow:hidden;
+html, body { margin:0; height:100%; background:transparent; color:var(--ink); overflow:hidden; -webkit-app-region:drag;
   font:13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Helvetica, Arial, sans-serif; -webkit-font-smoothing:antialiased; user-select:none; }
 body { display:grid; grid-template-columns:264px 1fr; }
+/* The window background and the gaps between panels drag the window; panels, sheets and the toast do not. */
+.side, .main, .modal, .toast { -webkit-app-region:no-drag; }
 button { font:inherit; color:inherit; background:none; border:0; cursor:default; }
 input, textarea, select { font:inherit; color:inherit; user-select:text; }
+
+/* Windows and Linux: no vibrancy, so the window and sidebar are solid and the native frame has its own title bar */
+[data-os=other] body { background:var(--win); }
+[data-os=other] .side { background:var(--side-solid); }
+[data-os=other] .side-top { height:8px; -webkit-app-region:no-drag; }
+[data-os=other] .top { -webkit-app-region:no-drag; }
 
 /* floating glass sidebar: the window's own vibrancy shows through */
 .side { margin:8px 0 8px 8px; border-radius:var(--r-win); background:var(--side); border:.5px solid var(--sep);
@@ -55,7 +65,10 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .fr:focus-within { background:var(--hover); }
 .fr:first-child:focus-within { border-radius:var(--r-group) var(--r-group) 0 0; } .fr:last-child:focus-within { border-radius:0 0 var(--r-group) var(--r-group); }
 
-.line { display:grid; grid-template-columns:1fr 56px 68px 22px 22px; grid-template-areas:"desc desc desc desc desc" "date hrs rate dup del"; gap:6px; align-items:center; padding:9px 10px; border-top:.5px solid var(--sep); }
+.line { display:grid; grid-template-columns:16px 1fr 56px 68px 22px 22px; grid-template-areas:"grip desc desc desc desc desc" "grip date hrs rate dup del"; gap:6px; align-items:center; padding:9px 10px; border-top:.5px solid var(--sep); }
+.line.moving { opacity:.45; }
+.line .grip { grid-area:grip; width:16px; align-self:stretch; font-size:13px; cursor:grab; border-radius:var(--r-ctl); }
+.line .grip:focus-visible { outline:2px solid var(--accent); }
 .line [data-k=description] { grid-area:desc; } .line [data-k=date] { grid-area:date; } .line [data-k=hours] { grid-area:hrs; text-align:right; } .line [data-k=rate] { grid-area:rate; text-align:right; }
 .line .dup { grid-area:dup; } .line .del { grid-area:del; }
 .line:first-child { border-top:0; }
@@ -105,6 +118,12 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 
 
 .od { color:var(--red); }
+.end { justify-self:end; }
+.dim { color:var(--mute); }
+.fr .link { padding:0; }
+.logo-pick { display:flex; align-items:center; gap:10px; min-width:0; }
+.logo-thumb { cursor:pointer; max-width:56px; max-height:24px; object-fit:contain; border-radius:4px; background:#fff; padding:2px; box-shadow:0 0 0 .5px var(--sep); }
+.logo-thumb[hidden], .link[hidden] { display:none; }
 
 /* preview: fits the space available, zoom on top */
 .preview { display:flex; flex-direction:column; }
@@ -133,7 +152,8 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .badge { margin-left:auto; min-width:18px; height:18px; padding:0 6px; border-radius:999px; background:var(--red); color:#fff; font-size:11px; font-weight:600; display:grid; place-items:center; }
 .badge[hidden] { display:none; }
 .dot.part { background:var(--accent); }
-.dot.void, .dot.credit, .dot.converted { background:var(--mute); }
+.dot.stale { width:12px; height:12px; background:var(--red); color:#fff; font:700 9px/12px -apple-system, system-ui, sans-serif; font-style:normal; text-align:center; cursor:help; }
+.dot.void, .dot.credit, .dot.credited, .dot.receipt, .dot.converted { background:var(--mute); }
 .tag { display:inline-block; vertical-align:middle; margin-left:8px; padding:2px 9px; border-radius:999px; background:var(--field); color:var(--mute); font-size:11px; font-weight:600; letter-spacing:.02em; }
 .tag.red { color:var(--red); } .tag.green { color:var(--green); } .tag.blue { color:var(--accent); } .tag.orange { color:var(--orange); }
 .tbl { width:100%; border-collapse:collapse; background:var(--group); border-radius:var(--r-group); overflow:hidden; font-variant-numeric:tabular-nums; }
@@ -236,3 +256,22 @@ select.btn:focus-visible { box-shadow:0 0 0 2px color-mix(in srgb, var(--accent)
 .bar.acts .btn.primary { grid-column:auto; }
 .bar.acts .wide { grid-column:1 / -1; }
 .preview.full .pvx { margin-right:auto; }
+/* Per-document tick boxes on Address and Project: unticked leaves the field off this document. */
+.ticklbl { display:flex; align-items:center; gap:7px; }
+.fr input.tick { width:auto; margin:0; flex:none; accent-color:var(--accent); }
+.fr.off > textarea, .fr.off > input { opacity:.35; }
+/* Hover text (renderer.js, tooltips): shown after 300ms instead of the slow native title. */
+.tip { position:fixed; z-index:1000; max-width:280px; padding:4px 8px; border-radius:6px; font-size:12px; line-height:1.3;
+  background:var(--tip-bg); color:var(--tip-ink); box-shadow:0 2px 8px rgba(0,0,0,.18); pointer-events:none; opacity:0; transition:opacity .12s; -webkit-app-region:no-drag; }
+.tip.show { opacity:1; }
+/* Sidebar tree: receipts and credit notes under their invoice, joined by a curved line. */
+.row.child { position:relative; padding-left:28px; }
+.row.child::before { content:''; position:absolute; left:16px; top:-3px; height:calc(50% + 3px); width:7px; border-left:1.5px solid var(--sep-strong); border-bottom:1.5px solid var(--sep-strong); border-bottom-left-radius:6px; }
+.row.child:not(.last)::after { content:''; position:absolute; left:16px; top:50%; bottom:-3px; border-left:1.5px solid var(--sep-strong); }
+/* Back and forward in the top bar. */
+.top { position:relative; }
+.navbtns { position:absolute; left:10px; top:50%; transform:translateY(-50%); display:flex; gap:2px; -webkit-app-region:no-drag; }
+.navb { width:26px; height:24px; border-radius:6px; font-size:19px; line-height:1; color:var(--ink); font-weight:400; }
+.navb:hover:not(:disabled) { background:var(--hover); }
+.navb:disabled { opacity:.3; }
+.note.center { text-align:center; }
