@@ -275,3 +275,6 @@ select.btn:focus-visible { box-shadow:0 0 0 2px color-mix(in srgb, var(--accent)
 .navb:hover:not(:disabled) { background:var(--hover); }
 .navb:disabled { opacity:.3; }
 .note.center { text-align:center; }
+
+.fr.solo { grid-template-columns:1fr; justify-items:center; }
+.fr.solo > .btn { justify-self:center; }

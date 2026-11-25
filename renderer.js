@@ -1028,7 +1028,7 @@ function viewSettings() {
       <div class="fr"><label>${t('currency')}</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>${t('keep_history')}</label><button class="sw" id="keep" role="switch"></button></div>
       <div class="fr"><label>${t('log_files')}</label><button class="link end" id="logs">${t('open_folder')}</button></div>
-      <div class="fr"><label>${t('support')}</label><button class="btn primary end" id="support">${t('support_btn')}</button></div>
+      <div class="fr solo"><button class="btn primary" id="support">${t('support_btn')}</button></div>
       <div class="fr"><label>${t('version')}</label><span class="end dim">${esc(S.version || '')}</span></div>
       <div class="fr"><label>${t('history')}</label><button class="link end" id="clear">${t('clear_history')}</button></div></div>
     <div class="bar"><span class="note" id="msg"></span></div>
