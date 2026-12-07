@@ -158,6 +158,9 @@ async function reload() {
     S.styles = cfg.styles;
     S.plainStyles = cfg.plainStyles;
     S.textSizes = cfg.textSizes;
+    S.folder = cfg.folder;
+    S.folderFixed = cfg.folderFixed;
+    showFolderBanner(cfg.folderMissing);
     S.version = cfg.version;
   }
   if (hist.ok) { S.history = hist.items; S.clients = hist.clients; }
@@ -1026,6 +1029,8 @@ function viewSettings() {
       <div class="fr"><label>${t('font')}</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.name ? f.label : t('font_match'))}</option>`).join('')}</select></div>
       <div class="fr"><label>${t('language')}</label><select id="language">${(S.langs || []).map((l) => `<option value="${l.code}">${esc(l.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>${t('currency')}</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="fr"><label>${t('f_folder')}</label><span class="folder-path dim" id="folder-path" title="${esc(S.folder || '')}">${esc(S.folder || '')}</span>${S.folderFixed ? '' : `<button class="link" id="folder-change">${t('change')}</button>`}</div>
+      <div class="fr"><label>${t('update_check')}</label><button class="sw" id="update-check" role="switch"></button></div>
       <div class="fr"><label>${t('keep_history')}</label><button class="sw" id="keep" role="switch"></button></div>
       <div class="fr"><label>${t('log_files')}</label><button class="link end" id="logs">${t('open_folder')}</button></div>
       <div class="fr solo"><button class="btn primary" id="support">${t('support_btn')}</button></div>
@@ -1039,12 +1044,14 @@ function viewSettings() {
   }
   let appearance = S.values.APPEARANCE || 'system';
   let keep = S.values.KEEP_HISTORY !== 'off';
+  let updates = S.values.UPDATE_CHECK !== 'off';
   let style = S.values.STYLE || 'classic';
   let accent = S.values.ACCENT || '2563EB';
   const hiddenNow = new Set(String(S.values.FORM_HIDE || '').split(',').filter(Boolean));
   const paint = () => {
     $('#appearance').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === appearance));
     $('#keep').classList.toggle('on', keep);
+    $('#update-check').classList.toggle('on', updates);
     for (const k of ['address', 'project']) $(`#show-${k}`).classList.toggle('on', !hiddenNow.has(k));
     $('#logo-img').hidden = !S.logo;
     $('#logo-clear').hidden = !S.logo;
@@ -1062,6 +1069,9 @@ function viewSettings() {
   paint();
   $('#appearance').querySelectorAll('button').forEach((b) => { b.onclick = () => { appearance = b.dataset.a; paint(); S.queueSave(0); }; });
   $('#keep').onclick = () => { keep = !keep; paint(); S.queueSave(0); };
+  $('#update-check').onclick = () => { updates = !updates; paint(); S.queueSave(0); };
+  if ($('#folder-change')) $('#folder-change').onclick = chooseFolder;
+  $('#folder-path').onclick = () => api.revealFolder();
   for (const k of ['address', 'project']) {
     $(`#show-${k}`).onclick = () => { if (hiddenNow.has(k)) hiddenNow.delete(k); else hiddenNow.add(k); paint(); settingsPreview(); S.queueSave(0); };
   }
@@ -1103,6 +1113,7 @@ function viewSettings() {
     values.CURRENCY = $('#currency').value;
     values.STYLE = style; values.ACCENT = accent; values.FONT = $('#font').value; values.TEXT_SIZE = $('#size').value; values.LANGUAGE = $('#language').value;
     values.KEEP_HISTORY = keep ? 'on' : 'off';
+    values.UPDATE_CHECK = updates ? 'on' : 'off';
     values.FORM_HIDE = [...hiddenNow].join(',');
     return values;
   };
@@ -1171,10 +1182,39 @@ api.onDataChanged(async () => {
   } finally { externalBusy = false; }
 });
 
-// ---------- update toast ----------
-api.onUpdateReady(() => { $('#toast').hidden = false; });
-$('#toast-x').onclick = () => { $('#toast').hidden = true; };
+// ---------- invoices folder ----------
+// Shown while the chosen folder is gone (iCloud signed out, a drive unplugged); main refuses data calls meanwhile.
+function showFolderBanner(missing) {
+  $('#folder-banner').hidden = !missing;
+  if (missing) $('#folder-text').textContent = t('folder_missing', { folder: S.folder || '' });
+}
+async function chooseFolder() {
+  const r = await api.pickFolder();
+  if (!r.ok) { const m = $('#msg'); if (m) { m.className = 'note err'; m.textContent = r.error; } return; }
+  if (!r.folder) return;
+  await reload(); renderSide(); go(S.view, S.id);
+}
+$('#folder-choose').onclick = chooseFolder;
+api.onFolderState(async (state) => {
+  S.folder = state.folder;
+  showFolderBanner(state.missing);
+  if (!state.missing && S.view) { await reload(); renderSide(); go(S.view, S.id); }
+});
+
+// ---------- toast: a rebuilt app to restart into, or a newer version to download ----------
+// A pending restart wins over the download notice.
+function showToast(kind, info) {
+  if (S.toast === 'restart' && kind !== 'restart') return;
+  S.toast = kind;
+  $('#toast-text').textContent = kind === 'restart' ? t('update_available') : t('new_version', { v: info.version });
+  $('#toast-go').textContent = kind === 'restart' ? t('restart') : t('download');
+  $('#toast').hidden = false;
+}
+api.onUpdateReady(() => showToast('restart'));
+api.onNewVersion((info) => showToast('download', info));
+$('#toast-x').onclick = () => { $('#toast').hidden = true; S.toast = null; };
 $('#toast-go').onclick = async () => {
+  if (S.toast === 'download') { $('#toast').hidden = true; S.toast = null; await api.openDownload(); return; }
   if (S.flush) S.flush(); // settings typed a moment ago are saved first; the invoice draft already autosaves
   await api.restart();
 };

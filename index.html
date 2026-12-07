@@ -27,10 +27,11 @@
 </aside>
 <main class="main">
   <header class="top"><div class="navbtns"><button class="navb" id="nav-back" title="Back" disabled>‹</button><button class="navb" id="nav-fwd" title="Forward" disabled>›</button></div><span id="title">New invoice</span></header>
+  <div class="banner" id="folder-banner" role="alert" hidden><span id="folder-text"></span><button class="btn" id="folder-choose" data-t="choose_folder">Choose folder</button></div>
   <div class="scroll" id="view"></div>
 </main>
 <div class="modal" id="modal" hidden></div>
-<div class="toast" id="toast" hidden><span data-t="update_available">Update available</span><button class="btn primary" id="toast-go" data-t="restart">Restart</button><button class="toast-x" id="toast-x" aria-label="Dismiss" title="Dismiss">×</button></div>
+<div class="toast" id="toast" hidden><span id="toast-text">Update available</span><button class="btn primary" id="toast-go">Restart</button><button class="toast-x" id="toast-x" aria-label="Dismiss" title="Dismiss">×</button></div>
 <script src="renderer.js"></script>
 </body>
 </html>
