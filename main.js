@@ -130,6 +130,10 @@ function createWindow() {
   return win;
 }
 
+// The window leaves LOGO out (logo:pick and logo:remove own it), so a save racing them can't undo it and the
+// Settings preview still shows the saved logo.
+const mergePosted = (current, posted) => ({ ...cfg.mergeSaved(current, posted), ...('LOGO' in posted ? {} : { LOGO: current.LOGO || '' }) });
+
 const guard = (name, fn) => async (_event, ...args) => {
   const started = Date.now();
   try {
@@ -151,7 +155,7 @@ function registerHandlers() {
   // Live preview: the exact HTML the PDF is printed from. Real bank details stay in the main process
   // except inside this document, which is the invoice itself.
   ipcMain.handle('preview:html', guard('preview:html', (req) => {
-    const config = req.config ? cfg.mergeSaved(store.load(), req.config) : store.load();
+    const config = req.config ? mergePosted(store.load(), req.config) : store.load();
     return { html: invoice.invoiceHTML(req.data || {}, withLogo(config)) };
   }));
   ipcMain.handle('preview:pdf', guard('preview:pdf', async (p) => {
@@ -185,6 +189,7 @@ function registerHandlers() {
       textSizes: cfg.TEXT_SIZES,
       version: app.getVersion(),
       folder: folder.dir,
+      folderShown: folder.dir.startsWith(app.getPath('home') + path.sep) ? `~${folder.dir.slice(app.getPath('home').length)}` : folder.dir,
       folderFixed: folder.fixed,
       folderMissing: folderMissing(),
     };
@@ -239,9 +244,7 @@ function registerHandlers() {
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
   ipcMain.handle('config:save', guard('config:save', async (posted) => {
-    // The window leaves LOGO out (logo:pick and logo:remove own it), so a save racing them can't undo it.
-    const current = store.load();
-    const merged = { ...cfg.mergeSaved(current, posted), ...('LOGO' in posted ? {} : { LOGO: current.LOGO || '' }) };
+    const merged = mergePosted(store.load(), posted);
     const problem = cfg.validate(merged);
     if (problem) throw new Error(problem);
     await store.save(merged);

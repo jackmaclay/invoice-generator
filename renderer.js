@@ -160,6 +160,7 @@ async function reload() {
     S.textSizes = cfg.textSizes;
     S.folder = cfg.folder;
     S.folderFixed = cfg.folderFixed;
+    S.folderShown = cfg.folderShown;
     showFolderBanner(cfg.folderMissing);
     S.version = cfg.version;
   }
@@ -1029,7 +1030,7 @@ function viewSettings() {
       <div class="fr"><label>${t('font')}</label><select id="font">${(S.fonts || []).map((f) => `<option value="${esc(f.name)}">${esc(f.name ? f.label : t('font_match'))}</option>`).join('')}</select></div>
       <div class="fr"><label>${t('language')}</label><select id="language">${(S.langs || []).map((l) => `<option value="${l.code}">${esc(l.name)}</option>`).join('')}</select></div>
       <div class="fr"><label>${t('currency')}</label><select id="currency">${(S.currencies || []).map((c) => `<option value="${c.code}">${c.code} ${esc(c.symbol.trim())} · ${esc(c.name)}</option>`).join('')}</select></div>
-      <div class="fr"><label>${t('f_folder')}</label><span class="folder-path dim" id="folder-path" title="${esc(S.folder || '')}">${esc(S.folder || '')}</span>${S.folderFixed ? '' : `<button class="link" id="folder-change">${t('change')}</button>`}</div>
+      <div class="fr"><label>${t('f_folder')}</label><div class="folder-pick end"><button class="link dim folder-path" id="folder-path" title="${esc(S.folder || '')}">${esc(S.folderShown || '')}</button>${S.folderFixed ? '' : `<button class="link" id="folder-change">${t('change')}</button>`}</div></div>
       <div class="fr"><label>${t('update_check')}</label><button class="sw" id="update-check" role="switch"></button></div>
       <div class="fr"><label>${t('keep_history')}</label><button class="sw" id="keep" role="switch"></button></div>
       <div class="fr"><label>${t('log_files')}</label><button class="link end" id="logs">${t('open_folder')}</button></div>
