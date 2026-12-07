@@ -1,7 +1,6 @@
 # Invoice app TODO
 
-- [ ] Logo not shown in the Settings preview (v1.2.0): saved from Settings > Logo, the row shows it, but the Settings sample invoice renders without it. New invoices should be checked too; already-saved PDFs are expected to stay as they were.
-- [ ] Restart toast didn't appear after the v1.2.0 `npm run build` (no "update available" in the log). `src/updates.js` watches `app.asar` by path; the build recreates the whole bundle, so check the watcher survives that.
+- [ ] v1.3.0 public-ready, branch `claude/public-ready-eda6ff` (not merged, 2026-12-07): choosable invoices folder (default `~/Documents/Invoices`, old `~/Documents/Work/Invoices` kept automatically, copy-across offer, missing-folder notice instead of a fresh folder), update notice from `https://jdmm.dev/invoice/latest.json` with a Settings switch, Restart toast fix (missing hotfix files blocked the watcher; copies keep old mtimes), Settings preview logo fix, README for public users. Tests pass (68). Needs: Jack's hand checks, merge, notarised build, `latest.json` on jdmm.dev.
 
 v1.2.0 (2026-11-17): accounting, derived status line, receipts, translations, form polish, cross-platform, tip row, new icon, Copy email fix, merged to `main` from `accounting-ui` / `feat/receipts`.
 
