@@ -146,6 +146,14 @@ h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 14px; }
 .toast-x { width:24px; height:24px; border-radius:50%; color:var(--mute); font-size:16px; line-height:1; }
 .toast-x:hover { background:var(--hover); }
 
+/* missing invoices folder */
+.banner { display:flex; align-items:center; gap:12px; margin:0 18px 10px; padding:10px 10px 10px 14px; border-radius:10px;
+  background:color-mix(in srgb, var(--orange) 16%, transparent); box-shadow:0 0 0 .5px var(--sep); }
+.banner[hidden] { display:none; }
+.banner span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.folder-pick { display:flex; align-items:center; gap:12px; min-width:0; max-width:100%; }
+.folder-path { min-width:0; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
 /* accounting pages */
 .one { max-width:780px; margin:0 auto; }
 .grow { flex:1; }

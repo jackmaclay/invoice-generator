@@ -60,6 +60,7 @@ const FIELDS = [
   { key: 'REMINDER_2', label: 'Second reminder', sensitive: false },
   { key: 'REMINDER_3', label: 'Final reminder', sensitive: false },
   { key: 'KEEP_HISTORY', label: 'Keep invoice history', sensitive: false, toggle: true },
+  { key: 'UPDATE_CHECK', label: 'Check for updates', sensitive: false, toggle: true },
   { key: 'APPEARANCE', label: 'Appearance', sensitive: false, options: ['system', 'light', 'dark'] },
 ];
 const SENSITIVE = new Set(FIELDS.filter((f) => f.sensitive).map((f) => f.key));

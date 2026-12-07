@@ -6,8 +6,10 @@ const { FIELDS } = require('./config');
 const { translator, localLong } = require('./i18n');
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const INVOICES = path.join(os.homedir(), 'Documents', 'Work', 'Invoices');
-const outRoot = () => process.env.INVOICE_OUT || INVOICES;
+// The window and CLI set the root from src/folder.js at start. The fallback is for plain-Node callers (tests).
+let root = path.join(os.homedir(), 'Documents', 'Invoices');
+const outRoot = () => process.env.INVOICE_OUT || root;
+const setOutRoot = (dir) => { root = dir; };
 
 const escapeXml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -198,6 +200,6 @@ function buildReminder(data, balance, config, sender, { level = 1, dueISO: due =
 
 module.exports = {
   FIELDS, setCurrency, money, longDate, slug, buildLines, nextNumber, generate, buildEmail,
-  paymentExtras, outRoot, firstName, parseLongDate, dueISO, isoDate, buildReminder, REMINDER_DAYS, validUntil, termsOf,
+  paymentExtras, outRoot, setOutRoot, firstName, parseLongDate, dueISO, isoDate, buildReminder, REMINDER_DAYS, validUntil, termsOf,
   KINDS, kindWord, QUOTE_VALID_DAYS, receiptSums, hiddenOf,
 };

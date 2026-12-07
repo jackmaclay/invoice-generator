@@ -14,9 +14,11 @@ const preview = require('./src/preview');
 const invoice = require('./src/invoice');
 const i18n = require('./src/i18n');
 const { watchForUpdate } = require('./src/updates');
+const latest = require('./src/latest');
 const { htmlToPdf } = require('./src/pdf');
 const { SUPPORT_URL } = require('./src/support');
 const { copyEmail } = require('./src/clipboard');
+const folders = require('./src/folder');
 
 if (process.env.INVOICE_USERDATA) app.setPath('userData', process.env.INVOICE_USERDATA);
 
@@ -48,8 +50,18 @@ let pendingReceipt = null; // chosen in the file dialog, copied when the expense
 let ready = Promise.resolve();
 const bootStarted = Date.now();
 
-// History and clients sit with the invoices for now. Moving them later is one path.
+// History and clients sit with the invoices, in the folder chosen in Settings (src/folder.js).
 const dataDir = () => process.env.INVOICE_DATA || path.join(gen.outRoot(), '_app-data');
+let folder = { dir: '', fixed: true };
+function useFolder() {
+  folder = folders.resolve(app.getPath('userData'));
+  gen.setOutRoot(folder.dir);
+}
+// A chosen folder that has gone (iCloud signed out, a drive unplugged) is never recreated: every handler that
+// reads or writes invoices refuses until it is back, so nothing is numbered or saved against an empty folder.
+const folderMissing = () => !folder.fixed && !fs.existsSync(folder.dir);
+const NEEDS_FOLDER = /^(invoice|history|clients|recurring|summary|export|expense|file|email):|^preview:pdf$/;
+const MISSING_TEXT = 'The invoices folder is missing';
 
 const keepHistory = (values) => values.KEEP_HISTORY !== 'off';
 const applyAppearance = (values) => {
@@ -108,7 +120,7 @@ function createWindow() {
   // A rebuilt app (or hotfixed UI files) on disk means there is something newer than this running copy.
   if (app.isPackaged && !TEST && !DEV) {
     const ui = ['index.html', 'app.css', 'renderer.js'].map((f) => path.join(app.getPath('userData'), 'ui', f));
-    watchForUpdate([path.join(process.resourcesPath, 'app.asar'), ...ui], () => {
+    watchForUpdate([path.join(process.resourcesPath, 'app.asar'), path.join(process.resourcesPath, '..', 'Info.plist'), ...ui], () => {
       log.info('update available');
       if (!win.isDestroyed()) win.webContents.send('update:ready');
     });
@@ -118,10 +130,15 @@ function createWindow() {
   return win;
 }
 
+// The window leaves LOGO out (logo:pick and logo:remove own it), so a save racing them can't undo it and the
+// Settings preview still shows the saved logo.
+const mergePosted = (current, posted) => ({ ...cfg.mergeSaved(current, posted), ...('LOGO' in posted ? {} : { LOGO: current.LOGO || '' }) });
+
 const guard = (name, fn) => async (_event, ...args) => {
   const started = Date.now();
   try {
     await ready;
+    if (NEEDS_FOLDER.test(name) && folderMissing()) { folderWatch.tell(); throw new Error(MISSING_TEXT); }
     const result = { ok: true, ...(await fn(...args)) };
     lastOwnWrite = Date.now();
     const ms = Date.now() - started;
@@ -138,7 +155,7 @@ function registerHandlers() {
   // Live preview: the exact HTML the PDF is printed from. Real bank details stay in the main process
   // except inside this document, which is the invoice itself.
   ipcMain.handle('preview:html', guard('preview:html', (req) => {
-    const config = req.config ? cfg.mergeSaved(store.load(), req.config) : store.load();
+    const config = req.config ? mergePosted(store.load(), req.config) : store.load();
     return { html: invoice.invoiceHTML(req.data || {}, withLogo(config)) };
   }));
   ipcMain.handle('preview:pdf', guard('preview:pdf', async (p) => {
@@ -171,6 +188,10 @@ function registerHandlers() {
       plainStyles: cfg.PLAIN_STYLES,
       textSizes: cfg.TEXT_SIZES,
       version: app.getVersion(),
+      folder: folder.dir,
+      folderShown: folder.dir.startsWith(app.getPath('home') + path.sep) ? `~${folder.dir.slice(app.getPath('home').length)}` : folder.dir,
+      folderFixed: folder.fixed,
+      folderMissing: folderMissing(),
     };
   }));
   ipcMain.handle('logo:pick', guard('logo:pick', async () => {
@@ -190,14 +211,40 @@ function registerHandlers() {
     log.info('logo removed');
     return {};
   }));
+  // The folder is chosen in the native dialog here; the window never sends a path.
+  ipcMain.handle('folder:pick', guard('folder:pick', async () => {
+    if (folder.fixed) throw new Error('INVOICE_OUT sets the folder for this run');
+    const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+    const picked = await dialog.showOpenDialog(win, { title: 'Choose the invoices folder', buttonLabel: 'Use Folder', properties: ['openDirectory', 'createDirectory'] });
+    if (picked.canceled || !picked.filePaths.length) return { folder: null };
+    const from = folder.dir;
+    const to = picked.filePaths[0];
+    const problem = folders.checkTarget(from, to);
+    if (problem) throw new Error(problem);
+    if (!folderMissing() && folders.listOf(from).length) {
+      const answer = await dialog.showMessageBox(win, {
+        type: 'question', buttons: ['Copy Files', "Don't Copy", 'Cancel'], defaultId: 0, cancelId: 2,
+        message: 'Copy your invoices to the new folder?',
+        detail: `Invoices, history and clients are copied from ${from}. Files already in the new folder are kept. The old folder is not deleted.`,
+      });
+      if (answer.response === 2) return { folder: null };
+      if (answer.response === 0) { folders.copyAcross(from, to); log.info('invoices folder copied'); }
+    }
+    folders.remember(app.getPath('userData'), to);
+    useFolder();
+    makeData();
+    folderWatch.restart();
+    log.info('invoices folder changed');
+    return { folder: folder.dir };
+  }));
+  ipcMain.handle('folder:reveal', guard('folder:reveal', () => { if (!folderMissing()) shell.openPath(folder.dir); return {}; }));
+  ipcMain.handle('app:download', guard('app:download', () => { if (newest) shell.openExternal(newest.url); return {}; }));
   ipcMain.handle('app:restart', () => { log.info('restart for update'); app.relaunch(); app.exit(0); });
   ipcMain.handle('app:support', guard('app:support', () => { shell.openExternal(SUPPORT_URL); return {}; }));
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
 
   ipcMain.handle('config:save', guard('config:save', async (posted) => {
-    // The window leaves LOGO out (logo:pick and logo:remove own it), so a save racing them can't undo it.
-    const current = store.load();
-    const merged = { ...cfg.mergeSaved(current, posted), ...('LOGO' in posted ? {} : { LOGO: current.LOGO || '' }) };
+    const merged = mergePosted(store.load(), posted);
     const problem = cfg.validate(merged);
     if (problem) throw new Error(problem);
     await store.save(merged);
@@ -278,26 +325,74 @@ function registerHandlers() {
   }));
 }
 
+// Downloaded copies look for a newer version on launch and once a day, unless Settings turns it off.
+// INVOICE_LATEST_URL points it elsewhere for testing; test and dev runs skip it otherwise.
+let newest = null;
+function checkLatest(win) {
+  const url = process.env.INVOICE_LATEST_URL || (app.isPackaged && !TEST && !DEV ? latest.LATEST_URL : null);
+  if (!url) return;
+  const run = async () => {
+    await ready;
+    if (store.load().UPDATE_CHECK === 'off') return;
+    const found = await latest.check(app.getVersion(), { url });
+    if (!found || (newest && newest.version === found.version) || win.isDestroyed()) return;
+    newest = found;
+    log.info(`newer version ${found.version}`);
+    if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send('update:newer', { version: found.version }));
+    else win.webContents.send('update:newer', { version: found.version });
+  };
+  run();
+  setInterval(run, 24 * 60 * 60 * 1000).unref();
+}
+
 // Changes made outside the window (the command line) show up without a relaunch. The window's own writes
 // are ignored for a moment so it does not redraw under its own click.
+// It also polls for the folder itself: when it goes the window shows a notice, when it comes back the
+// window reloads.
+const folderWatch = { tell() {}, restart() {} };
 function watchData(win) {
   let timer = null;
+  let watcher = null;
+  let wasMissing = false;
   const files = new Set(['history.json', 'clients.json', 'expenses.json', 'recurring.json']);
-  try {
-    fs.mkdirSync(dataDir(), { recursive: true, mode: 0o700 });
-    fs.watch(dataDir(), (_type, name) => {
-      if (!files.has(String(name || '').replace(/\.tmp$/, ''))) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (Date.now() - lastOwnWrite < 1500 || win.isDestroyed()) return;
-        win.webContents.send('data:changed');
-      }, 300);
-    });
-  } catch (e) { log.warn(`data watch failed: ${e.message}`); }
+  const send = (channel, arg) => { if (!win.isDestroyed()) win.webContents.send(channel, arg); };
+  const start = () => {
+    if (watcher) { watcher.close(); watcher = null; }
+    if (folderMissing()) return;
+    try {
+      fs.mkdirSync(dataDir(), { recursive: true, mode: 0o700 });
+      watcher = fs.watch(dataDir(), (_type, name) => {
+        if (!files.has(String(name || '').replace(/\.tmp$/, ''))) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (Date.now() - lastOwnWrite < 1500) return;
+          send('data:changed');
+        }, 300);
+      });
+      watcher.on('error', () => { watcher = null; });
+    } catch (e) { log.warn(`data watch failed: ${e.message}`); }
+  };
+  const check = () => {
+    const missing = folderMissing();
+    if (missing === wasMissing) return;
+    wasMissing = missing;
+    log.info(missing ? 'invoices folder missing' : 'invoices folder back');
+    if (!missing) start();
+    send('folder:state', { missing, folder: folder.dir });
+  };
+  folderWatch.tell = check;
+  folderWatch.restart = () => { wasMissing = folderMissing(); start(); send('folder:state', { missing: wasMissing, folder: folder.dir }); };
+  wasMissing = folderMissing();
+  start();
+  setInterval(check, 3000).unref();
 }
 
 function makeOps() {
   store = cfg.createStore(app.getPath('userData'), (TEST || DEV) ? null : safeStorage);
+  useFolder();
+  makeData();
+}
+function makeData() {
   history = createHistory(dataDir());
   clients = createClients(dataDir());
   recurring = createRecurring(dataDir());
@@ -311,6 +406,7 @@ async function runCli() {
   makeOps();
   let code = 1;
   try {
+    if (folderMissing()) throw new Error(`${MISSING_TEXT}: ${folder.dir}`);
     await store.init();
     gen.setCurrency(store.load().CURRENCY);
     const argv = process.argv.slice(process.argv.indexOf('--cli') + 1);
@@ -357,6 +453,7 @@ if (CLI) {
     registerHandlers();
     const win = createWindow();
     watchData(win);
+    checkLatest(win);
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });

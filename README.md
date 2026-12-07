@@ -1,6 +1,13 @@
 # Invoice
 
-Mac app (Electron). Builds the invoice in the app, saves it as a PDF, remembers clients and past invoices, and copies the matching client email. Nothing else needs installing.
+A Mac app for freelancers. Fill in the client and the work, and it saves the invoice as a PDF, remembers clients and past invoices, tracks payments, quotes, credit notes, receipts and expenses, and copies a short email to send with it. Free; it runs on your Mac with no account.
+
+- Download: https://jdmm.dev/invoice. Apple Silicon Macs only (M1 and later), macOS signed and notarised.
+- Your data: invoices go in `~/Documents/Invoices` (change it in Settings > Invoices folder). Your profile and bank details stay in the app's own folder, with the bank details encrypted by the macOS keychain.
+- Privacy: nothing leaves your Mac except one check a day for a newer version (a plain request for `https://jdmm.dev/invoice/latest.json`, with no identifiers). Turn it off in Settings > Check for updates.
+- Like it? Settings > Support this app opens a tip page.
+
+## Building from source
 
 Needs Node 20+ to build.
 
@@ -93,8 +100,10 @@ The Language setting changes the interface and the wording on the invoice, quote
 ## Where data lives
 
 - Profile (`profile.json` in the app's Application Support folder, mode 0600): account number and sort code are encrypted with the system keychain through Electron `safeStorage`. The window only ever receives them masked.
+- Invoices folder: `~/Documents/Invoices` on a new install, or `~/Documents/Work/Invoices` on installs that already kept data there. Settings > Invoices folder picks another and offers to copy everything across (nothing is overwritten or deleted; history is repointed). The choice is in `folder.json` in the app's Application Support folder.
+- If the folder goes missing while the app is open (iCloud signed out, a drive unplugged), the app does not make a new one: saves are refused, a notice says so, and it reloads when the folder is back.
 - History and clients: `<Invoices>/_app-data/history.json` and `clients.json`, mode 0600. No bank details. Set `INVOICE_DATA` to move them.
-- Other overrides, used for testing: `INVOICE_OUT` (invoices folder), `INVOICE_USERDATA` (profile folder), `INVOICE_TEST=1` (opaque window instead of glass).
+- Other overrides, used for testing: `INVOICE_OUT` (invoices folder, overrides Settings), `INVOICE_LATEST_URL` (update check address), `INVOICE_USERDATA` (profile folder), `INVOICE_TEST=1` (opaque window instead of glass).
 
 
 ## Styles
@@ -103,7 +112,9 @@ Classic: serif, bordered table. Modern: sans, the work-table header filled with 
 
 ## Updates
 
-The packaged app watches its own files. When a newer build lands in the same place (`npm run build`) or UI files are hotfixed (`npm run hotfix`), and they have stopped changing for a few seconds, an "Update available" toast appears with a Restart button. Restart relaunches into the new copy; drafts and settings are saved first. Not shown under `npm run dev` or in tests. The copy running when the watcher was first added has to be restarted by hand once.
+Downloaded copies fetch `https://jdmm.dev/invoice/latest.json` (`{ "version", "url", "notes" }`) on launch and once a day. If its version is newer, a toast offers Download, which opens the jdmm.dev page. No cookies, identifiers or query string are sent; offline or bad replies are ignored. Settings > Check for updates turns it off. Logic: `src/latest.js`.
+
+The packaged app also watches its own files (`src/updates.js`; a replaced bundle counts even when the copy keeps the old modified times). When a newer build lands in the same place (`npm run build`) or UI files are hotfixed (`npm run hotfix`), and they have stopped changing for a few seconds, an "Update available" toast appears with a Restart button. Restart relaunches into the new copy; drafts and settings are saved first. Not shown under `npm run dev` or in tests. The copy running when the watcher was first added has to be restarted by hand once.
 
 ## Logging
 
