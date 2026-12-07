@@ -132,3 +132,7 @@ To make a build anyone can open:
 4. Check with `spctl -a -vv dist/mac-arm64/Invoice.app`; it should say Notarized Developer ID. The dmg is signed too; check it with `spctl -a -t open --context context:primary-signature -vv dist/Invoice-<version>-arm64.dmg`.
 
 The bundle ID is `dev.jdmm.invoice`. Builds are Apple Silicon only.
+
+## Licence
+
+GPL-3.0. See `LICENSE`. Copyright (C) 2026 Jack Maclay.

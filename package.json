@@ -16,7 +16,7 @@
     "cli": "./scripts/invoice",
     "dev:cli": "INVOICE_DEV=1 INVOICE_USERDATA=.dev/userdata INVOICE_OUT=.dev/invoices INVOICE_LOG=.dev/logs ./scripts/invoice"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "private": true,
   "devDependencies": {
     "electron": "^45.2.3",
