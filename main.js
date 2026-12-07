@@ -14,6 +14,7 @@ const preview = require('./src/preview');
 const invoice = require('./src/invoice');
 const i18n = require('./src/i18n');
 const { watchForUpdate } = require('./src/updates');
+const latest = require('./src/latest');
 const { htmlToPdf } = require('./src/pdf');
 const { SUPPORT_URL } = require('./src/support');
 const { copyEmail } = require('./src/clipboard');
@@ -119,7 +120,7 @@ function createWindow() {
   // A rebuilt app (or hotfixed UI files) on disk means there is something newer than this running copy.
   if (app.isPackaged && !TEST && !DEV) {
     const ui = ['index.html', 'app.css', 'renderer.js'].map((f) => path.join(app.getPath('userData'), 'ui', f));
-    watchForUpdate([path.join(process.resourcesPath, 'app.asar'), ...ui], () => {
+    watchForUpdate([path.join(process.resourcesPath, 'app.asar'), path.join(process.resourcesPath, '..', 'Info.plist'), ...ui], () => {
       log.info('update available');
       if (!win.isDestroyed()) win.webContents.send('update:ready');
     });
@@ -232,6 +233,7 @@ function registerHandlers() {
     return { folder: folder.dir };
   }));
   ipcMain.handle('folder:reveal', guard('folder:reveal', () => { if (!folderMissing()) shell.openPath(folder.dir); return {}; }));
+  ipcMain.handle('app:download', guard('app:download', () => { if (newest) shell.openExternal(newest.url); return {}; }));
   ipcMain.handle('app:restart', () => { log.info('restart for update'); app.relaunch(); app.exit(0); });
   ipcMain.handle('app:support', guard('app:support', () => { shell.openExternal(SUPPORT_URL); return {}; }));
   ipcMain.handle('app:logs', guard('app:logs', () => { shell.openPath(log.dir); return {}; }));
@@ -318,6 +320,26 @@ function registerHandlers() {
     if (revealed) shell.showItemInFolder(pdf);
     return { revealed };
   }));
+}
+
+// Downloaded copies look for a newer version on launch and once a day, unless Settings turns it off.
+// INVOICE_LATEST_URL points it elsewhere for testing; test and dev runs skip it otherwise.
+let newest = null;
+function checkLatest(win) {
+  const url = process.env.INVOICE_LATEST_URL || (app.isPackaged && !TEST && !DEV ? latest.LATEST_URL : null);
+  if (!url) return;
+  const run = async () => {
+    await ready;
+    if (store.load().UPDATE_CHECK === 'off') return;
+    const found = await latest.check(app.getVersion(), { url });
+    if (!found || (newest && newest.version === found.version) || win.isDestroyed()) return;
+    newest = found;
+    log.info(`newer version ${found.version}`);
+    if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send('update:newer', { version: found.version }));
+    else win.webContents.send('update:newer', { version: found.version });
+  };
+  run();
+  setInterval(run, 24 * 60 * 60 * 1000).unref();
 }
 
 // Changes made outside the window (the command line) show up without a relaunch. The window's own writes
@@ -428,6 +450,7 @@ if (CLI) {
     registerHandlers();
     const win = createWindow();
     watchData(win);
+    checkLatest(win);
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
