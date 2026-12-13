@@ -31,7 +31,7 @@ Free for every user, no server. Send button on invoices, overdue reminders, quot
 - Marketing: ideas in `docs/marketing.md`. Two promo videos accepted 2026-12-08, in `~/Library/Caches/app-promo-video/invoice/finals/` (re-make with `promo/RECIPE.md`). Nothing posted. Next, in order (Jack posts; each is outward-facing):
   1. [x] Long cut live on jdmm.dev/invoice under the download buttons (2026-12-13), as `assets/invoice/promo.mp4` (6.4 MB) with a poster. Apple logo on the download button centred the same day.
   jdmm.dev/invoice/privacy and /terms live 2026-12-13 (r/macapps rule 6, Tier 2 needs both). r/macapps post: `[OS]` title, Free flair, Problem/Comparison/Pricing/Trust labels, one app post per 30 days.
-  Posted 2026-12-13: r/MacAppScout (Free flair, long cut video, short body). Next: r/SideProject with the AI cut, then Show HN.
+  Posted 2026-12-13: r/MacAppScout (Free flair, long cut video, short body) and r/macapps ([OS] title, Free flair, long cut, Tier 2 trust; awaiting manual approval; next r/macapps app post allowed from 2027-01-12). Next: r/SideProject with the AI cut, then Show HN.
   Post drafts for r/macapps, r/SideProject, Show HN and Product Hunt: `docs/launch-posts.md` (2026-12-13).
   2. AI cut (`invoice-promo-fast.mp4`, 60.0s, Claude Code using the CLI): r/macapps and r/SideProject posts, then Show HN with the site link; Product Hunt a week later with both videos.
   3. Short-video channels (TikTok/Reels/Shorts) need a 9:16 version: re-render with `--vertical` (no recapture).
