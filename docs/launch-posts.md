@@ -2,7 +2,9 @@
 
 Drafts only, nothing posted. Jack posts. Video for Reddit: `~/Library/Caches/app-promo-video/invoice/finals/invoice-promo-fast.mp4` (AI cut, 60s), uploaded as a native video. Check each subreddit's self-promotion rules on the day.
 
-## r/macapps
+## r/MacAppScout (r/macapps)
+
+Rule 3 wants: why you built it, the problem, what it does, pricing, how it fits beside existing tools, a demo, no clickbait.
 
 Title: I made a free invoicing app for Mac that keeps everything on your Mac
 
@@ -14,7 +16,9 @@ It does invoices, quotes, credit notes and receipts as PDFs, part payments, expe
 
 No account, no cloud, no tracking. Your data sits in a folder on your Mac. The only thing it sends is an update check.
 
-It's free, signed and notarised, and the source is on GitHub (GPL-3.0). Apple Silicon only for now.
+How it fits with what's out there: it isn't accounting software. FreeAgent, Xero and QuickBooks do bookkeeping, bank feeds and tax returns, and charge monthly for it. Word or Excel templates are free but you end up tracking what's paid by hand. This sits in between: proper invoices and payment tracking, no subscription, nothing online.
+
+Pricing: free, no in-app purchases. There's an optional tip link if you want to say thanks. Signed and notarised by Apple, source on GitHub (GPL-3.0). Apple Silicon only for now.
 
 The video shows Claude Code making invoices through the app's command line, which also works as an MCP server if you use AI agents. You don't need any of that to use it though.
 
